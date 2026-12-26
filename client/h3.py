@@ -15,7 +15,7 @@
   python h3.py status | log [行數] [setup|comfy] | sh "指令" | url | extend 小時
   python h3.py down                         終止 Pod(停止計費,資料全刪)
   python h3.py list                         列出帳戶裡所有 Pod
-  python h3.py template [stock]             在你的 Runpod 帳戶建立私人範本,之後網頁上一鍵開機
+  python h3.py template [stock|image]       在你的 Runpod 帳戶建立私人範本,之後網頁上一鍵開機
 
 金鑰:RUNPOD_API_KEY,或 RUNPOD_KEY_FILE 指向只含金鑰的文字檔。H3_STATE 可指定狀態檔(同時開多台時每台一個)。"""
 import base64, hashlib, io, json, os, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, uuid
@@ -83,7 +83,7 @@ def container(mode):
     """三種安裝來源的映像檔與啟動指令。"""
     if mode == "image": return {"image": IMAGE}
     if mode == "stock":
-        return {"image": STOCK_IMAGE, "entrypoint": ["bash", "-c"], "cmd": [f"curl -fsSL --retry 5 https://raw.githubusercontent.com/{REPO}/main/pod/bootstrap.sh | bash"]}
+        return {"image": STOCK_IMAGE, "cmd": ["bash", "-c", f"curl -fsSL --retry 5 https://raw.githubusercontent.com/{REPO}/main/pod/bootstrap.sh | bash"]}
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for d in ("pod", "workflows"):
