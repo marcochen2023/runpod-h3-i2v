@@ -19,7 +19,7 @@
    "ambient": "quiet lake water and distant crickets", "foley": "one soft wooden step on the planks"},
   {"id": "s02", "role": "detail", "cut": 5, "cast": ["aya"],
    "scene": "Close-up of the round paper lantern held between both of Aya's hands in front of her sash, visible paper fibres and thin bamboo ribs, warm light on her fingers, blue dusk out of focus behind. Her face is outside the frame",
-   "camera": "locked", "action": "Her fingers settle gently around the upper rim and the lantern sways a little",
+   "camera": "locked", "action": "Her sleeves stir in the breeze, her hands and the lantern stay at the same height and size, the upright handle stays in view",
    "ambient": "a soft evening breeze over water", "foley": "a faint rustle of stretched paper"},
   {"id": "s03", "role": "contact", "cut": 7, "cast": ["aya"], "first": "../../examples/lantern_1.jpg", "last": "../../examples/lantern_2.jpg",
    "scene": "Full shot of Aya on the bridge at dusk, the lantern in both hands at her waist",

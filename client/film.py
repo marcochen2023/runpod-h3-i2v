@@ -18,7 +18,7 @@ import h3
 FPS, HANDLE, MAX_WORDS, ANCHOR = h3.FPS, 12, 50, (15, 60)      # HANDLE:每鏡多拍 12 幀,供剪輯避開尾段瑕疵
 ASPECT = {"720p": "16:9", "1080p": "16:9", "720p-v": "9:16", "1080p-v": "9:16", "1080p-21x9": "21:9"}
 OUTPUT = {"720p": (1280, 720), "1080p": (1920, 1080), "720p-v": (720, 1280), "1080p-v": (1080, 1920), "1080p-21x9": (1920, 816)}
-SEC_PER_FRAME = {"720p": .62, "720p-v": .62, "1080p": 1.55, "1080p-v": 1.3, "1080p-21x9": .8}      # RTX 5090 實測換算
+SEC_PER_FRAME = {"720p": .62, "720p-v": .62, "1080p": 1.55, "1080p-v": 1.3, "1080p-21x9": .8}      # RTX 5090 較快主機的實測;較慢的主機約 1.5 倍
 SPEED = {"5090": (1.0, 1.39), "a40": (3.05, .59), "a6000": (3.0, .69)}                               # 相對耗時、2026-12-26 每小時美元
 # 一鏡只能選一種運鏡,由欄位保證,不靠寫作者自律
 CAMERA = {
@@ -216,7 +216,7 @@ def build(F, quiet=False):
     open(F.p("build", "製片單.md"), "w", encoding="utf-8", newline="\n").write(sheet(F, J)); need = sorted({k for s in F.shots for k in F.keys(s) if not os.path.isfile(k)})
     if quiet: return J
     sec = sum(sum(j["frames"]) for j in J["jobs"]) * SEC_PER_FRAME[F.size]; print(f"已輸出 build/製片單.md、build/jobs.json;還缺 {len(need)} 張關鍵幀" + (":" + "、".join(os.path.basename(x) for x in need) if need else ""))
-    for g, (m, usd) in SPEED.items(): print(f"  {g}: 純生成約 {sec * m / 60:.0f} 分,約 {sec * m / 3600 * usd:.2f} 美元;含開機約 {(sec * m / 3600 + .1) * usd:.2f} 美元(不含重拍)")
+    for g, (m, usd) in SPEED.items(): a, b = sec * m, sec * m * 1.5; print(f"  {g}: 生成約 {a / 60:.0f}–{b / 60:.0f} 分,含開機約 {(a / 3600 + .1) * usd:.2f}–{(b / 3600 + .1) * usd:.2f} 美元(不含檢查和重拍)")
     if not need: h3.load(F.p("build", "jobs.json")); print("✔ 任務檔可以拍攝")
     return J
 
