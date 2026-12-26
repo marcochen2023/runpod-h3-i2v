@@ -18,7 +18,7 @@ jobs:
           echo "IMG=$IMG" >> $GITHUB_ENV
       - name: Smoke test (CPU)
         run: |
-          docker run --rm $IMG:latest bash -c 'set -eo pipefail; for t in aria2c ffmpeg sshd; do command -v $t; done; cd /opt/ComfyUI
+          docker run --rm $IMG:latest bash -c 'set -eo pipefail; for t in aria2c ffmpeg sshd cc; do command -v $t; done; cd /opt/ComfyUI
           python3 main.py --cpu --quick-test-for-ci 2>&1 | tee /tmp/l; ! grep -iE "IMPORT FAILED" /tmp/l
           python3 - <<PY
           import sys; sys.argv=["x","--cpu"]; sys.path.insert(0,".")

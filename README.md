@@ -8,31 +8,33 @@
 - 模型開機時從官方來源平行下載(45.1 GB),版本鎖定並核對 SHA-256
 - ComfyUI、外掛、PyTorch 全部鎖定版本
 
-## 方法一:網頁上開機
+## 方法一:網頁上開機(最快)
 
 Runpod → Pods → Deploy → 選顯示卡 → Edit Template,填這些:
 
 | 欄位 | 值 |
 |---|---|
-| Container Image | `ghcr.io/marcochen2023/runpod-h3-i2v:latest` |
-| Container Start Command | 留空 |
+| Container Image | `runpod/pytorch:3.1.0-cu1281-torch280-ubuntu2404` |
+| Container Start Command | 下面那一行 |
 | Container Disk | 90 GB |
 | Expose HTTP Ports | `8188` |
 
-存成 Template 後,下次選卡就能直接開機。紀錄出現 `✔ H3 首尾幀環境安裝完成` 後,點 Connect → 8188 進 ComfyUI,左側「工作流」裡有:
+```
+bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2v/main/pod/bootstrap.sh | bash"
+```
+
+存成 Template 後,下次選卡就能直接開機,約 2.5–5 分鐘可用。紀錄出現 `✔ H3 首尾幀環境安裝完成` 後,點 Connect → 8188 進 ComfyUI,左側「工作流」裡有:
 
 - `H3_first_last_720P`:快速預覽
 - `H3_first_last_1080P`:兩段取樣放大,正式輸出
 
 換掉①首幀、②尾幀圖,改③提示詞,按執行。只用首幀時,刪掉②節點。
 
-## 方法二:不用自製映像檔
+## 方法二:用自製映像檔
 
-Container Image 用 `runpod/pytorch:3.1.0-cu1281-torch280-ubuntu2404`,Container Start Command 填:
+Container Image 改成 `ghcr.io/marcochen2023/runpod-h3-i2v:latest`,Container Start Command 留空,其他相同。
 
-```
-bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2v/main/pod/bootstrap.sh | bash"
-```
+套件全部凍結在映像檔裡,不受 PyPI 或 GitHub 當下狀況影響。但 Runpod 主機沒有它的快取,要先拉 7 GB,實測 7.5 分鐘才可用,所以平常用方法一。
 
 ## 方法三:用程式開機並批次生成
 

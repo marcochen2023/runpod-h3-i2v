@@ -6,7 +6,7 @@
   python h3.py show  jobs.json id           印出送給 ComfyUI 的工作流(不花錢)
   python h3.py up [小時] [選項]             開機並自動安裝,預設 4 小時後自動停機。開始計費
         --gpu 5090|a6000|a40|6000ada|…      預設 5090;可用逗號列出多個,依序嘗試
-        --mode image|stock|inline           image=自製映像檔(預設);stock=官方映像檔+GitHub 腳本;inline=官方映像檔+本機腳本
+        --mode stock|image|inline           stock=官方映像檔+GitHub 腳本(預設,最快);image=自製映像檔;inline=官方映像檔+本機腳本
         --cloud SECURE|COMMUNITY|ANY        預設 SECURE
         --dc CA-MTL-1,EUR-IS-1              限定機房
         --extra lora_v12                    加選模型(見 pod/models.tsv 第一欄)
@@ -102,7 +102,7 @@ def avail():
                     " ".join(d["id"] for d in g.get("dataCenters", []) if d.get("availability") != "NONE") or "-", sep="｜")
 
 
-def up(hours=4.0, gpu="5090", mode="image", cloud="SECURE", dc="", extra=""):
+def up(hours=4.0, gpu="5090", mode="stock", cloud="SECURE", dc="", extra=""):
     if state().get("pod_id"): sys.exit(f"已有 Pod {state()['pod_id']},先 status 或 down")
     for g in gpu.split(","):
         for cl in ("SECURE", "COMMUNITY") if cloud == "ANY" else (cloud,):
@@ -119,8 +119,8 @@ def up(hours=4.0, gpu="5090", mode="image", cloud="SECURE", dc="", extra=""):
     sys.exit("目前沒有空位")
 
 
-def template(mode="image"):
-    b = {"name": "MiniMax H3 首尾幀" + ("(官方映像檔)" if mode == "stock" else ""), **container(mode), "disk": DISK_GB, "ports": ["8188/http"], "public": False, "startJupyter": False, "startSsh": True}
+def template(mode="stock"):
+    b = {"name": "MiniMax H3 首尾幀" + ("(自製映像檔)" if mode == "image" else ""), **container(mode), "disk": DISK_GB, "ports": ["8188/http"], "public": False, "startJupyter": False, "startSsh": True}
     c, r = rp("POST", "/templates", b)
     print(f"已建立私人範本 {r['id']}:https://console.runpod.io/deploy?template={r['id']}" if c in (200, 201) else f"建立失敗:{c} {r}")
 
@@ -312,7 +312,7 @@ def collect(pid, out):
 def run(path, out, only=None):
     """可中斷重跑:已有 mp4 就跳過;已送出的會接回;已取樣過的只重新解碼。"""
     J = load(path, only); os.makedirs(out, exist_ok=True); lp = os.path.join(out, f"_ledger_{pod_id()}.json")
-    led = json.load(open(lp, encoding="utf-8")) if os.path.exists(lp) else {}; host = comfy(); pend, cache, fail = {}, {}, {}
+    led = json.load(open(lp, encoding="utf-8")) if os.path.exists(lp) else {}; host = comfy(); pend, cache, fail, samp = {}, {}, {}, {}
     c, q = http("GET", host + "/queue", timeout=60)
     if c != 200: sys.exit(f"ComfyUI 尚未就緒:{c}")
     queued = {x[1] for k in ("queue_running", "queue_pending") for x in q[k]}; saved = sh(f"ls {DATA}/output/h3 2>/dev/null")
@@ -328,7 +328,7 @@ def run(path, out, only=None):
             if f"{name}_{N:05d}.safetensors" not in saved:
                 for k in j["keys"]:
                     if k not in cache: cache[k] = upload(k)
-                g = Graph(); sample(g, name, j, [cache[k] for k in j["keys"]]); submit(g)
+                g = Graph(); sample(g, name, j, [cache[k] for k in j["keys"]]); samp[i] = submit(g)
             pend[i] = submit(decode(name, N))
         except RuntimeError as x: fail[i] = str(x); print("失敗", i, x, flush=True); continue
         led[i] = {"pid": pend[i], "seed": j["seed"]}; json.dump(led, open(lp, "w", encoding="utf-8"))
@@ -337,6 +337,9 @@ def run(path, out, only=None):
         for i, p in list(pend.items()):
             r = collect(p, os.path.join(out, i + ".mp4"))
             if r is None: continue
+            if r is not True and i in samp:      # 解碼失敗多半是取樣先失敗,回報真正的原因
+                c, h = http("GET", f"{host}/history/{samp[i]}"); st = (h or {}).get(samp[i], {}).get("status", {}) if c == 200 else {}
+                if st.get("status_str") == "error": r = failure(st)
             del pend[i]; print("完成" if r is True else "失敗", i, "" if r is True else r, f"{(time.time() - t0) / 60:.1f} 分", flush=True)
             if r is not True: fail[i] = r
         if pend: time.sleep(float(os.environ.get("H3_POLL", "6")))
@@ -359,7 +362,7 @@ def main():
     elif cmd == "sh": print(sh(a[1]))
     elif cmd == "url": print(site())
     elif cmd == "extend": extend(float(pos[0]))
-    elif cmd == "template": template(pos[0] if pos else "image")
+    elif cmd == "template": template(pos[0] if pos else "stock")
     elif cmd in ("avail", "wait", "status", "down"): globals()[cmd]()
     elif cmd == "list": list_pods()
     else: print(__doc__)
