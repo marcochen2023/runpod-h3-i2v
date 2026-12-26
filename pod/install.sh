@@ -33,7 +33,7 @@ case "${1:-}" in
     get "$COMFY_REPO" "$COMFY_COMMIT" "$COMFY"
     get "$PS_REPO" "$PS_COMMIT" "$COMFY/custom_nodes/ComfyUI-MiniMaxH3-PrefixStream"
     grep -vE '^#|^torch(vision|audio)?$' "$COMFY/requirements.txt" > /tmp/req.txt
-    fast_pip -r /tmp/req.txt
+    fast_pip -r /tmp/req.txt -c "$HERE/constraints.txt"
     touch "$COMFY/.h3_installed" ;;
   *) echo "用法:install.sh torch|comfy"; exit 2 ;;
 esac
