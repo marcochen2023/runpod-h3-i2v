@@ -23,7 +23,7 @@ Runpod → Pods → Deploy → 選顯示卡 → Edit Template,填這些:
 bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2v/main/pod/bootstrap.sh | bash"
 ```
 
-存成 Template 後,下次選卡就能直接開機,約 2.5–5 分鐘可用。紀錄出現 `✔ H3 首尾幀環境安裝完成` 後,點 Connect → 8188 進 ComfyUI,左側「工作流」裡有:
+存成 Template 後,下次選卡就能直接開機,約 2–5 分鐘可用。紀錄出現 `✔ H3 首尾幀環境安裝完成` 後,點 Connect → 8188 進 ComfyUI,左側「工作流」裡有:
 
 - `H3_first_last_720P`:快速預覽
 - `H3_first_last_1080P`:兩段取樣放大,正式輸出
@@ -34,7 +34,7 @@ bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2
 
 Container Image 改成 `ghcr.io/marcochen2023/runpod-h3-i2v:latest`,Container Start Command 留空,其他相同。
 
-套件全部凍結在映像檔裡,不受 PyPI 或 GitHub 當下狀況影響。但 Runpod 主機沒有它的快取,要先拉 7 GB,實測 7.5 分鐘才可用,所以平常用方法一。
+套件全部凍結在映像檔裡,不受 PyPI 或 GitHub 當下狀況影響。但 Runpod 主機沒有它的快取,要先拉 7 GB,實測 7.2–7.5 分鐘才可用,所以平常用方法一。
 
 ## 方法三:用程式開機並批次生成
 

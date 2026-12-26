@@ -906,7 +906,7 @@
    "id": 16,
    "type": "VAEDecode",
    "pos": [
-    2340,
+    1600,
     220
    ],
    "size": [
@@ -949,7 +949,7 @@
    "id": 17,
    "type": "VAEDecodeAudio",
    "pos": [
-    2340,
+    1600,
     320
    ],
    "size": [
@@ -992,7 +992,7 @@
    "id": 18,
    "type": "CreateVideo",
    "pos": [
-    2340,
+    1600,
     440
    ],
    "size": [
@@ -1099,7 +1099,7 @@
    "id": 19,
    "type": "SaveVideo",
    "pos": [
-    2700,
+    1960,
     0
    ],
    "size": [
