@@ -1,0 +1,67 @@
+# runpod-h3-i2v
+
+在 Runpod 上快速裝好 **MiniMax H3 圖生影(首幀/首尾幀)**。只裝首尾幀需要的檔案,不含參考圖生影片(ref2va)模型。
+
+*One-step Runpod setup for MiniMax H3 image-to-video (first / first+last frame) in ComfyUI. No reference-to-video model.*
+
+- 適用 32 GB 以上的 NVIDIA 顯示卡:RTX 5090、A6000、A40、RTX 6000 Ada 等
+- 模型開機時從官方來源平行下載(45.1 GB),版本鎖定並核對 SHA-256
+- ComfyUI、外掛、PyTorch 全部鎖定版本
+
+## 方法一:網頁上開機
+
+Runpod → Pods → Deploy → 選顯示卡 → Edit Template,填這些:
+
+| 欄位 | 值 |
+|---|---|
+| Container Image | `ghcr.io/marcochen2023/runpod-h3-i2v:latest` |
+| Container Start Command | 留空 |
+| Container Disk | 90 GB |
+| Expose HTTP Ports | `8188` |
+
+存成 Template 後,下次選卡就能直接開機。紀錄出現 `✔ H3 首尾幀環境安裝完成` 後,點 Connect → 8188 進 ComfyUI,左側「工作流」裡有:
+
+- `H3_first_last_720P`:快速預覽
+- `H3_first_last_1080P`:兩段取樣放大,正式輸出
+
+換掉①首幀、②尾幀圖,改③提示詞,按執行。只用首幀時,刪掉②節點。
+
+## 方法二:不用自製映像檔
+
+Container Image 用 `runpod/pytorch:3.1.0-cu1281-torch280-ubuntu2404`,Container Start Command 填:
+
+```
+bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2v/main/pod/bootstrap.sh | bash"
+```
+
+## 方法三:用程式開機並批次生成
+
+只需要 Python 3.9 以上,不用裝套件。
+
+```
+export RUNPOD_KEY_FILE=/path/to/runpod_key.txt    # PowerShell:$env:RUNPOD_KEY_FILE = "C:\路徑\runpod_key.txt"
+python client/h3.py avail                         # 查價格與庫存
+python client/h3.py up 4 --gpu 5090,a6000,a40     # 開機,4 小時後自動停機。開始計費
+python client/h3.py wait
+python client/h3.py run examples/jobs.json out    # 批次生成並下載,可中斷重跑
+python client/h3.py down                          # 刪除 Pod,停止計費
+```
+
+任務檔格式看 [examples/jobs.json](examples/jobs.json)。`size` 可用 `720p`、`720p-v`、`1080p`、`1080p-v`、`1080p-21x9`。
+
+## 環境變數
+
+| 變數 | 作用 |
+|---|---|
+| `H3_EXTRA=lora_v12` | 加選模型,名稱見 [pod/models.tsv](pod/models.tsv) 第一欄 |
+| `H3_VERIFY=0` | 只核對檔案大小,不算 SHA-256 |
+| `COMFY_ARGS` | ComfyUI 額外參數 |
+| `H3_DATA` | 模型與輸出資料夾,預設 `/workspace/h3`;掛 Network Volume 時模型會留著,下次不用重抓 |
+
+## 注意
+
+- **ComfyUI 沒有登入機制**,知道 Pod 網址的人就能使用。不要公開 Pod ID,不要把金鑰放進 Pod,用完就刪除。
+- 本儲存庫的腳本採 MIT 授權。**模型不在這裡**,它適用 [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE):授權地域不含歐盟、英國、南韓、美國;商用要在介面標示「MiniMax H3」;年營收超過 2,000 萬美元要另外取得書面授權。使用前請自己讀過全文。
+- 用到的專案:[ComfyUI](https://github.com/comfyanonymous/ComfyUI)(GPL-3.0)、[ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream)(MIT)、[Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3)、[lightx2v/Minimax-h3-Turbo](https://huggingface.co/lightx2v/Minimax-h3-Turbo)。
+
+Powered by MiniMax H3. 範例圖由 AI 生成。

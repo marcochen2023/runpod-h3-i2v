@@ -1,0 +1,51 @@
+{
+ "defaults": {
+  "size": "1080p"
+ },
+ "jobs": [
+  {
+   "id": "fl_1080p",
+   "first": "lantern_1.jpg",
+   "last": "lantern_2.jpg",
+   "seconds": 5,
+   "size": "1080p",
+   "seed": 11,
+   "prompt": "integrated_multimodal_description: [Shot 1] High-quality 2D Japanese anime film, painterly background, soft cinematic light. The shot starts exactly on the given first frame and ends exactly on the given last frame. A woman with short dark-blue hair in a teal haori stands on a wooden bridge at dusk, a round glowing paper lantern in both hands. She slowly raises the lantern from her waist to her chest, lifts her eyes to the viewer and smiles gently. One continuous take, no cuts. The camera is locked off. Her mouth stays closed. No text, letters, subtitles, logos or watermarks anywhere in the frame.\n\noverall_soundscape: Quiet lake water, a soft evening breeze, distant crickets. No speech, no singing.\n\nnon_diegetic_music: N/A"
+  },
+  {
+   "id": "fl_720p",
+   "first": "lantern_1.jpg",
+   "last": "lantern_2.jpg",
+   "seconds": 5,
+   "size": "720p",
+   "seed": 11,
+   "prompt": "integrated_multimodal_description: [Shot 1] High-quality 2D Japanese anime film, painterly background, soft cinematic light. The shot starts exactly on the given first frame and ends exactly on the given last frame. A woman with short dark-blue hair in a teal haori stands on a wooden bridge at dusk, a round glowing paper lantern in both hands. She slowly raises the lantern from her waist to her chest, lifts her eyes to the viewer and smiles gently. One continuous take, no cuts. The camera is locked off. Her mouth stays closed. No text, letters, subtitles, logos or watermarks anywhere in the frame.\n\noverall_soundscape: Quiet lake water, a soft evening breeze, distant crickets. No speech, no singing.\n\nnon_diegetic_music: N/A"
+  },
+  {
+   "id": "first_only_1080p_v",
+   "first": "umbrella.jpg",
+   "seconds": 4,
+   "size": "1080p-v",
+   "seed": 12,
+   "prompt": "integrated_multimodal_description: [Shot 1] High-quality 2D Japanese anime film, painterly background, soft cinematic light. The shot starts exactly on the given first frame and keeps its art style, character, clothes and colours for the whole shot. A man with grey hair tied back in a dark-green travelling cloak walks slowly toward the viewer on a forest path in the rain, holding one open paper umbrella. One continuous take, no cuts. The camera glides backwards at his walking pace. His mouth stays closed. No text, letters, subtitles, logos or watermarks anywhere in the frame.\n\noverall_soundscape: Steady rain on paper, soft footsteps on wet ground. No speech, no singing.\n\nnon_diegetic_music: N/A"
+  },
+  {
+   "id": "long_2seg_1080p",
+   "keys": [
+    "lantern_1.jpg",
+    "lantern_2.jpg",
+    "lantern_3.jpg"
+   ],
+   "frames": [
+    124,
+    158
+   ],
+   "size": "1080p",
+   "seed": 13,
+   "prompts": [
+    "integrated_multimodal_description: [Shot 1] High-quality 2D Japanese anime film, painterly background, soft cinematic light. A woman with short dark-blue hair in a teal haori stands on a wooden bridge at dusk, a round glowing paper lantern in both hands. She slowly raises the lantern from her waist to her chest, lifts her eyes to the viewer and smiles gently. One continuous take, no cuts. The camera is locked off. Her mouth stays closed. No text, letters, subtitles, logos or watermarks anywhere in the frame.\n\noverall_soundscape: Quiet lake water, a soft evening breeze, distant crickets. No speech, no singing.\n\nnon_diegetic_music: N/A",
+    "integrated_multimodal_description: [Shot 1] High-quality 2D Japanese anime film, painterly background, soft cinematic light. A woman with short dark-blue hair in a teal haori stands on a wooden bridge at dusk, a round glowing paper lantern in both hands. She holds the lantern still for a beat, then slowly turns her head to screen right and looks out over the lake. One continuous take, no cuts. The camera is locked off. Her mouth stays closed. No text, letters, subtitles, logos or watermarks anywhere in the frame.\n\noverall_soundscape: Quiet lake water, a soft evening breeze, distant crickets. No speech, no singing.\n\nnon_diegetic_music: N/A"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+__pycache__/
+*.mp4
+pod_state*.json
+_ledger*.json
+*.key
+.env
