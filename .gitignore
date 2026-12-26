@@ -8,3 +8,5 @@ films/*/build/
 films/*/clips/
 films/*/review/
 films/*/out/
+films/*/proof/
+films/*/stills/grab_*

@@ -9,6 +9,9 @@ SECONDS=0; rm -f "$DATA/READY"
 stage() { echo "STAGE $1 (${SECONDS}s)"; echo "$1" > "$DATA/stage"; }
 die() { stage "FAILED $1"; echo "✘ $2"; sleep infinity; }   # 停在這裡方便看紀錄;仍在計費
 
+# 加選組別寫錯就立刻停下,不要裝完才發現少模型
+for x in $(echo "${H3_EXTRA:-}" | tr ',' ' '); do cut -f1 "$HERE/models.tsv" | grep -qx "$x" || die extra "models.tsv 沒有 $x 這個組別"; done
+
 stage gpu
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader || die gpu "找不到顯示卡,請刪除這台換一台"
 CUDA=$(nvidia-smi | grep -oE 'CUDA[ A-Za-z]*Version: [0-9]+' | grep -oE '[0-9]+$')

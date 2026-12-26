@@ -1,0 +1,42 @@
+{
+ "title": "duel",
+ "size": "1080p",
+ "look": "anime",
+ "seconds": 17,
+ "style": "High-quality 2D Japanese anime film with inked comic shadows, cold moonlight from screen left, one warm torch glow from screen right, fine paper grain, 35mm lens",
+ "style_video": "High-quality 2D Japanese anime film with inked comic shadows, cold moonlight and one warm glow",
+ "cast": {
+  "ren": {
+   "look": "Ren, an adult swordsman in his thirties with long black hair tied high, a thin scar across the left cheek, a charcoal kimono with worn sleeves, dark grey hakama, straw sandals, and one long katana with a black grip and a plain round guard",
+   "tag": "a swordsman with tied black hair and a scar on the cheek, in a charcoal kimono, with one katana",
+   "manner": "Reserved and proud, speaks slowly and quietly"
+  }
+ },
+ "places": {
+  "gate": {"look": "The stone courtyard in front of a tall weathered wooden castle gate at night, wet flagstones, one iron torch bracket on the right gate post"}
+ },
+ "shots": [
+  {"id": "s01", "role": "武戲:分段動作", "cut": 4, "cast": ["ren"], "place": "gate", "frame": "full", "mode": "fight",
+   "scene": "Ren stands alone at the left third of the frame in side view facing screen right, sword held low in both hands, weight on the back foot, the right two thirds of the courtyard are empty",
+   "camera": "locked",
+   "phases": [{"at": 0, "do": "Ren sinks the back knee and draws the sword behind the hip"},
+              {"at": 1.4, "do": "Ren drives off the back foot and cuts upward to screen right"},
+              {"at": 2.8, "do": "The cut slows, the front foot lands and the blade settles level"}],
+   "ambient": "low wind through a wooden gate", "foley": "one clean sweep of a blade through air"},
+  {"id": "s02", "role": "文戲:表情和台詞", "cut": 3, "cast": ["ren"], "place": "gate", "frame": "close", "mode": "talk", "like": "@s01:3.6",
+   "scene": "Ren's face and shoulders, three-quarter view facing screen right, the dark gate out of focus behind, only the collar and shoulders of the kimono below the face, the sword is below the frame",
+   "camera": "locked", "action": "Ren breathes out slowly and lifts the eyes", "face": "The brows tighten slightly, then the eyes soften",
+   "line": "門還在,我就還在。",
+   "ambient": "low wind through a wooden gate", "foley": "a faint creak of leather"},
+  {"id": "s03", "role": "從 s01 的影片截圖接續", "cut": 4, "cast": ["ren"], "place": "gate", "frame": "full", "first": "@s01:3.9",
+   "scene": "Ren in the courtyard with the blade held level after the cut",
+   "camera": "push_in", "action": "Ren slowly lowers the blade and straightens the back",
+   "ambient": "low wind through a wooden gate", "foley": "one soft step on wet stone"},
+  {"id": "s04", "role": "兩段長鏡頭", "cut": 6, "cast": ["ren"], "place": "gate", "frame": "medium",
+   "scene": "Ren from the waist up at the centre of the frame, facing the viewer, the sword sheathed at the left hip, the gate behind",
+   "camera": "locked",
+   "beats": [{"action": "Ren looks down at the empty right hand", "end": "Ren looks down at the open right hand raised in front of the chest", "seconds": 3.5},
+             {"phases": [{"at": 0, "do": "Ren holds the pose for a beat"}, {"at": 1, "do": "Ren closes the hand and raises the eyes to the viewer"}], "end": "The right hand is closed into a fist at the chest and the eyes look at the viewer", "seconds": 2.5}],
+   "ambient": "low wind through a wooden gate", "foley": "a light rustle of cloth"}
+ ]
+}

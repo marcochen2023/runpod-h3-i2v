@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Runpod + ComfyUI + MiniMax H3 首尾幀(圖生影)用戶端 V2。單一檔案,只用 Python 標準函式庫(3.9+)。
+"""Runpod + ComfyUI + MiniMax H3 首尾幀(圖生影)用戶端 V3。單一檔案,只用 Python 標準函式庫(3.9+)。
 
   python h3.py avail                        查各顯示卡價格與庫存(不花錢)
   python h3.py check jobs.json              檢查任務檔(不花錢)
@@ -9,9 +9,10 @@
         --mode stock|image|inline           stock=官方映像檔+GitHub 腳本(預設,最快);image=自製映像檔;inline=官方映像檔+本機腳本
         --cloud SECURE|COMMUNITY|ANY        預設 SECURE
         --dc CA-MTL-1,EUR-IS-1              限定機房
-        --extra lora_v12                    加選模型(見 pod/models.tsv 第一欄)
+        --extra lora_v11,lora_fast4,vae_int8 加選模型(見 pod/models.tsv 第一欄)
   python h3.py wait                         等安裝完成,並顯示目前階段
   python h3.py run jobs.json 輸出資料夾 [id ...]   批次生成並下載,可中斷重跑
+  python h3.py proof jobs.json 輸出資料夾 [id ...] 試拍:1080P 只跑第一次取樣,看動作用。同一台 Pod 上接著 run 會沿用試拍結果
   python h3.py status | log [行數] [setup|comfy] | sh "指令" | url | extend 小時
   python h3.py down                         終止 Pod(停止計費,資料全刪)
   python h3.py list                         列出帳戶裡所有 Pod
@@ -36,7 +37,11 @@ M = {"unet": ("diffusion_models", "minimax_h3_fl2va_pruned_int8_convrot.safetens
      "vae": ("vae", "minimax_h3_video_vae_fp16.safetensors"), "avae": ("vae", "minimax_h3_audio_vae_fp32.safetensors"),
      "lora": ("loras", "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"),
      "up": ("latent_upscale_models", "minimax_h3_latent_upscaler_3d_v1_bf16.safetensors")}
-LORAS = {"v1.0": M["lora"][1], "v1.2": "minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors"}
+# 加速 LoRA:(檔名, 步數, 影像 shift, 取樣器, 加選組別)。shift 要和該 LoRA 訓練時相同
+LORAS = {"v1.0": (M["lora"][1], 8, 12, "res_multistep", ""),
+         "v1.1": ("minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors", 8, 6, "res_multistep", "lora_v11"),
+         "fast4": ("minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors", 4, 6, "euler", "lora_fast4")}
+if os.environ.get("H3_VAE") == "int8": M["vae"] = ("vae", "minimax_h3_video_vae_int8_convrot.safetensors")      # 要用 --extra vae_int8 開機
 # 尺寸:(第一次取樣, 放大後第二次取樣);第二項是 None 表示不放大。寬高都必須是 32 的倍數
 SIZES = {"720p": ((1280, 736), None), "720p-v": ((736, 1280), None), "1080p": ((1184, 672), (1920, 1088)), "1080p-v": ((672, 1184), (1088, 1920)),
          "1080p-21x9": ((1184, 512), (1920, 832))}
@@ -104,6 +109,8 @@ def avail():
 
 def up(hours=4.0, gpu="5090", mode="stock", cloud="SECURE", dc="", extra=""):
     if state().get("pod_id"): sys.exit(f"已有 Pod {state()['pod_id']},先 status 或 down")
+    tsv = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pod", "models.tsv")
+    if extra and os.path.exists(tsv) and (bad := set(extra.split(",")) - {l.split("\t")[0] for l in open(tsv, encoding="utf-8")}): sys.exit(f"models.tsv 沒有這些加選組別:{sorted(bad)}")
     for g in gpu.split(","):
         for cl in ("SECURE", "COMMUNITY") if cloud == "ANY" else (cloud,):
             b = {"name": "h3-i2v", **container(mode), "gpu": {"id": GPUS.get(g.lower(), g), "count": 1, "minCudaVersion": "13.0"}, "cloud": cl, "disk": DISK_GB,
@@ -188,11 +195,11 @@ def load(path, only=None):
     """一般鏡頭:first、last(可省略)、prompt、seconds。長鏡頭:keys(關鍵幀清單)、prompts、frames,一段一項。舊版兩種任務檔都相容。"""
     J = json.load(open(path, encoding="utf-8")); base = os.path.dirname(os.path.abspath(path)); d = J.get("defaults", {}); out, bad, seen = [], [], set()
     for x in J["jobs"]:
-        j = {"size": "1080p", "seconds": 4, "steps": 8, "lora": "v1.0", **d, **x}; i = str(j.get("id", "?")); j["id"] = i
+        j = {"size": "1080p", "seconds": 4, "lora": "v1.0", **d, **x}; i = str(j.get("id", "?")); j["id"] = i
         if only and i not in only: continue
         if i in seen or not i.replace("_", "").replace("-", "").isalnum(): bad.append(f"{i}: id 重複或含特殊字元")
         seen.add(i)
-        if j.get("refs"): bad.append(f"{i}: V2 只支援首尾幀,不支援 refs"); continue
+        if j.get("refs"): bad.append(f"{i}: 只支援首尾幀,不支援 refs"); continue
         if "prompts" not in j:
             j["prompts"] = [j.get("prompt", "")]; j["keys"] = [k for k in (j.get("first"), j.get("last")) if k]; j["frames"] = [j.get("length") or frames_for(j["seconds"])]
             if j.get("last") and not j.get("first"): bad.append(f"{i}: 有 last 就必須有 first")
@@ -206,7 +213,9 @@ def load(path, only=None):
         if any((f - 5) % 17 or not 56 <= f <= 294 for f in j["frames"]): bad.append(f"{i}: 每段幀數要是 17n+5,介於 56–294")
         if n > 1 and len(j["keys"]) not in (n, n + 1): bad.append(f"{i}: 長鏡頭的 keys 要是段數或段數+1")
         if n == 1 and len(j["keys"]) > 2: bad.append(f"{i}: 一般鏡頭最多首尾兩張圖")
-        if j["lora"] not in LORAS: bad.append(f"{i}: lora 只能是 {list(LORAS)}")
+        if j["lora"] == "v1.2": bad.append(f"{i}: 加速 LoRA v1.2 是給未裁剪主模型用的,和這裡的裁剪版不合,請改用 v1.0 或 v1.1"); continue
+        if j["lora"] not in LORAS: bad.append(f"{i}: lora 只能是 {list(LORAS)}"); continue
+        j.setdefault("steps", LORAS[j["lora"]][1])
         j["keys"] = [os.path.join(base, k) for k in j["keys"]]; bad += [f"{i}: 找不到圖片 {k}" for k in j["keys"] if not os.path.isfile(k)]
         j.setdefault("seed", int(hashlib.sha1((i + j["prompts"][0]).encode()).hexdigest()[:10], 16)); out.append(j)
     if only and set(only) - seen: bad.append(f"任務檔沒有這些 id:{sorted(set(only) - seen)}")
@@ -219,13 +228,20 @@ class Graph(dict):
     def add(self, i, t, **kw): self[i] = {"class_type": t, "inputs": kw}; return i
 
 
-def sample(g, name, j, imgs, save=True):
-    """取樣。每段:低解析度取樣 → 放大 → 後半段重新取樣 → 存 latent。第 2 段起鎖住上一段最後 39 幀當開頭。"""
+def names(j):
+    """(試拍的 latent 名稱, 正片的 latent 名稱)。由內容算出,改過任何會影響畫面的設定就會換名字。"""
+    pic = "".join(hashlib.sha1(open(k, "rb").read()).hexdigest() for k in j["keys"]); h = lambda hi: hashlib.sha1((json.dumps([j["prompts"], j["frames"], j["seed"], j["lo"], hi, j["steps"], j["lora"]]) + pic).encode()).hexdigest()[:8]
+    return f"{j['id']}_{h('proof')}", f"{j['id']}_{h(j['hi'])}"
+
+
+def sample(g, name, j, imgs, save=True, low=None):
+    """取樣。每段:低解析度取樣 → 放大 → 後半段重新取樣 → 存 latent。第 2 段起鎖住上一段最後 39 幀當開頭。
+    low 是試拍存好的 latent 名稱;有給就直接讀回,不再跑低解析度取樣。"""
     N = len(j["prompts"]); a = g.add
     a("unet", "UNETLoader", unet_name=M["unet"][1], weight_dtype="default"); a("clip", "CLIPLoader", clip_name=M["clip"][1], type="minimax", device="default")
-    a("vae", "VAELoader", vae_name=M["vae"][1]); a("lora", "LoraLoaderModelOnly", model=["unet", 0], lora_name=LORAS[j["lora"]], strength_model=1.0)
-    a("shift", "MiniMaxH3SigmaShift", model=["lora", 0], shift_video=12, shift_audio=3); m = [a("ck", "ModelAttentionBackend", model=["shift", 0], attention="comfy kitchen attention"), 0]
-    a("samp", "KSamplerSelect", sampler_name="res_multistep"); a("sig", "BasicScheduler", model=m, scheduler="simple", steps=j["steps"], denoise=1)
+    a("vae", "VAELoader", vae_name=M["vae"][1]); a("lora", "LoraLoaderModelOnly", model=["unet", 0], lora_name=LORAS[j["lora"]][0], strength_model=1.0)
+    a("shift", "MiniMaxH3SigmaShift", model=["lora", 0], shift_video=LORAS[j["lora"]][2], shift_audio=3); m = [a("ck", "ModelAttentionBackend", model=["shift", 0], attention="comfy kitchen attention"), 0]
+    a("samp", "KSamplerSelect", sampler_name=LORAS[j["lora"]][3]); a("sig", "BasicScheduler", model=m, scheduler="simple", steps=j["steps"], denoise=1)
     if j["hi"]: a("sig2", "SplitSigmas", sigmas=["sig", 0], step=j["steps"] // 2); a("upm", "LatentUpscaleModelLoader", model_name=M["up"][1])
     if N > 1: a("cfg", "MiniMaxPrefixCacheConfig", cache_mode="Native Masked AV (Recommended)", continuation_frames=str(OVER), audio_tail_carryover="Match Video Handover", audio_feather_ticks=0,
                 video_context_denoise=0.0, audio_continuation_mode="Masked Prefix", anchor_sink_mode="Off (Default)", tail_noise_aug=0.0, spectral_clamp_strength=0.0, dit_feature_guard=0.0, ref_lighting_balance=1.0)
@@ -239,7 +255,7 @@ def sample(g, name, j, imgs, save=True):
             if prev: p = a(f"p{tag}{n}", "MiniMaxPrefixCacheApplier", model=m, conditioning=con, cache_config=["cfg", 0], context_latent=prev, target_latent=lat); mod, con, lat = [p, 0], [p, 1], [p, 3]
             a(f"g{tag}{n}", "BasicGuider", model=mod, conditioning=con); a(f"n{tag}{n}", "RandomNoise", noise_seed=j["seed"] + 1000 * n)
             return [a(f"s{tag}{n}", "SamplerCustomAdvanced", noise=[f"n{tag}{n}", 0], guider=[f"g{tag}{n}", 0], sampler=["samp", 0], sigmas=sigmas, latent_image=lat), 0]
-        r = stage("L", j["lo"], None, ["sig", 0], [f"sL{n - 1}", 0] if n else None)
+        r = [a(f"low{n}", "MiniMaxLoadLatent", latent_path=f"h3/{low}", clip_index=n + 1), 0] if low else stage("L", j["lo"], None, ["sig", 0], [f"sL{n - 1}", 0] if n else None)
         if j["hi"]:
             u = [a(f"up{n}", "MiniMaxH3LatentUpscaleWithModel", model=["upm", 0], samples=r, width=j["hi"][0], height=j["hi"][1]), 0]
             r = stage("H", j["hi"], u, ["sig2", 1], [f"sH{n - 1}", 0] if n else None)
@@ -309,29 +325,35 @@ def collect(pid, out):
     return "已完成但沒有輸出影片" if st.get("completed") else None
 
 
-def run(path, out, only=None):
-    """可中斷重跑:已有 mp4 就跳過;已送出的會接回;已取樣過的只重新解碼。"""
-    J = load(path, only); os.makedirs(out, exist_ok=True); lp = os.path.join(out, f"_ledger_{pod_id()}.json")
+def proof(path, out, only=None): run(path, out, only, True)
+
+
+def run(path, out, only=None, draft=False):
+    """可中斷重跑:已有 mp4 就跳過;已送出的會接回;已取樣過的只重新解碼。draft 是試拍,只跑低解析度。"""
+    J = load(path, only); os.makedirs(out, exist_ok=True); lp = os.path.join(out, f"_ledger_{pod_id()}.json"); done = []
     led = json.load(open(lp, encoding="utf-8")) if os.path.exists(lp) else {}; host = comfy(); pend, cache, fail, samp = {}, {}, {}, {}
     c, q = http("GET", host + "/queue", timeout=60)
     if c != 200: sys.exit(f"ComfyUI 尚未就緒:{c}")
+    for v in {j["lora"] for j in J} - {"v1.0"}:
+        c, r = http("GET", host + "/models/loras", timeout=30)
+        if c == 200 and LORAS[v][0] not in r: sys.exit(f"這台 Pod 沒有安裝 {v},開機時要加 --extra {LORAS[v][4]}")
     queued = {x[1] for k in ("queue_running", "queue_pending") for x in q[k]}; saved = sh(f"ls {DATA}/output/h3 2>/dev/null")
     for j in J:
         i = j["id"]; e = led.get(i)
         if os.path.exists(os.path.join(out, i + ".mp4")): continue
-        N = len(j["prompts"]); sig = json.dumps([j["prompts"], j["frames"], j["seed"], j["lo"], j["hi"], j["steps"], j["lora"]]) + "".join(hashlib.sha1(open(k, "rb").read()).hexdigest() for k in j["keys"])
-        name = f"{i}_{hashlib.sha1(sig.encode()).hexdigest()[:8]}"
-        if e and e.get("name") == name:      # 內容改過(重拍)就不接回,否則會抓到舊影片
+        N = len(j["prompts"]); lo, name = names(j); low = lo if j["hi"] and not draft and f"{lo}_{N:05d}.safetensors" in saved else None
+        if draft and j["hi"]: name, j = lo, {**j, "hi": None}
+        if e and e.get("name") == name and e.get("vae", M["vae"][1]) == M["vae"][1]:      # 內容改過(重拍)就不接回,否則會抓到舊影片
             c, r = http("GET", f"{host}/history/{e['pid']}")
             if e["pid"] in queued or (c == 200 and (r or {}).get(e["pid"], {}).get("status", {}).get("status_str") == "success"): pend[i] = e["pid"]; continue
         try:
             if f"{name}_{N:05d}.safetensors" not in saved:
                 for k in j["keys"]:
                     if k not in cache: cache[k] = upload(k)
-                g = Graph(); sample(g, name, j, [cache[k] for k in j["keys"]]); samp[i] = submit(g)
+                g = Graph(); sample(g, name, j, [cache[k] for k in j["keys"]], low=low); samp[i] = submit(g)
             pend[i] = submit(decode(name, N))
         except RuntimeError as x: fail[i] = str(x); print("失敗", i, x, flush=True); continue
-        led[i] = {"pid": pend[i], "seed": j["seed"], "name": name}; json.dump(led, open(lp, "w", encoding="utf-8"))
+        led[i] = {"pid": pend[i], "seed": j["seed"], "name": name, "vae": M["vae"][1]}; json.dump(led, open(lp, "w", encoding="utf-8"))
     print(f"待完成 {len(pend)} 個", flush=True); t0 = chk = time.time()
     while pend:
         for i, p in list(pend.items()):
@@ -340,7 +362,7 @@ def run(path, out, only=None):
             if r is not True and i in samp:      # 解碼失敗多半是取樣先失敗,回報真正的原因
                 c, h = http("GET", f"{host}/history/{samp[i]}"); st = (h or {}).get(samp[i], {}).get("status", {}) if c == 200 else {}
                 if st.get("status_str") == "error": r = failure(st)
-            del pend[i]; print("完成" if r is True else "失敗", i, "" if r is True else r, f"{(time.time() - t0) / 60:.1f} 分", flush=True)
+            del pend[i]; done += [i] if r is True else []; print("完成" if r is True else "失敗", i, "" if r is True else r, f"{(time.time() - t0) / 60:.1f} 分", flush=True)
             if r is not True: fail[i] = r
         if pend: time.sleep(float(os.environ.get("H3_POLL", "6")))
         if pend and time.time() - chk > 60:      # ComfyUI 重啟會清空佇列;發現任務不見就停下,不空等計費
@@ -349,13 +371,14 @@ def run(path, out, only=None):
                 qs = {x[1] for k in ("queue_running", "queue_pending") for x in q[k]}; lost = [i for i, p in pend.items() if p not in qs and http("GET", f"{host}/history/{p}")[1] == {}]
                 if lost: sys.exit(f"ComfyUI 重啟過,任務遺失:{lost}。看 log 40 comfy 後重跑同一指令即可接續")
     if fail: sys.exit(f"失敗:{list(fail)}")
+    return done
 
 
 def main():
     a = sys.argv[1:]; cmd = a[0] if a else ""; opt = {a[k][2:]: a[k + 1] for k in range(1, len(a) - 1) if a[k].startswith("--")}
     pos = [x for k, x in enumerate(a[1:], 1) if not x.startswith("--") and not a[k - 1].startswith("--")]
     if cmd == "up": up(float(pos[0]) if pos else 4.0, **opt)
-    elif cmd == "run": run(pos[0], pos[1], set(pos[2:]) or None)
+    elif cmd in ("run", "proof"): run(pos[0], pos[1], set(pos[2:]) or None, cmd == "proof")
     elif cmd == "check": print(f"{len(load(pos[0]))} 個任務都沒有問題")
     elif cmd == "show": j = load(pos[0], {pos[1]})[0]; print(json.dumps(single(j, [os.path.basename(k) for k in j["keys"]]), ensure_ascii=False, indent=1))
     elif cmd == "log": print(sh(f"tail -n {int(pos[0]) if pos else 40} {DATA}/logs/{'comfy' if 'comfy' in pos else 'setup'}.log"))

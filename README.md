@@ -57,18 +57,20 @@ python client/h3.py down                          # 刪除 Pod,停止計費
 
 ```
 python client/film.py build  films/lantern/film.json    # 檢查、輸出製片單和估價,不花錢
-python client/film.py shoot  films/lantern/film.json    # 要先用 h3.py 開好 Pod
+python client/film.py proof  films/lantern/film.json    # 試拍看動作,要先用 h3.py 開好 Pod
+python client/film.py shoot  films/lantern/film.json    # 正片,同一台 Pod 上會沿用試拍
 python client/film.py review films/lantern/film.json    # 每鏡輸出 6 格檢查圖,需要 ffmpeg
+python client/film.py compare films/lantern/film.json s02   # 比較同一鏡的每次拍攝,pick 換回舊的
 python client/film.py cut    films/lantern/film.json    # 剪成 out/lantern.mp4
 ```
 
-範例片的關鍵幀已備齊,可以直接拍。給 AI 助理用的說明在 [skills/h3-director/SKILL.md](skills/h3-director/SKILL.md);流程和欄位也看這份。離線測試:`python -W ignore -m unittest discover -s tests`。
+範例片的關鍵幀已備齊,可以直接拍;`films/duel` 示範武戲分段、表情台詞、截圖接續和長鏡頭。給 AI 助理用的說明在 [skills/h3-director/SKILL.md](skills/h3-director/SKILL.md);流程和欄位也看這份。離線測試:`python -W ignore -m unittest discover -s tests`。
 
 ## 環境變數
 
 | 變數 | 作用 |
 |---|---|
-| `H3_EXTRA=lora_v12` | 加選模型,名稱見 [pod/models.tsv](pod/models.tsv) 第一欄 |
+| `H3_EXTRA=lora_v11,lora_fast4,vae_int8` | 加選模型,名稱見 [pod/models.tsv](pod/models.tsv) 第一欄。都是選用;`vae_int8` 解碼快近一倍,用戶端要設 `H3_VAE=int8` |
 | `H3_VERIFY=0` | 只核對檔案大小,不算 SHA-256 |
 | `COMFY_ARGS` | ComfyUI 額外參數 |
 | `H3_DATA` | 模型與輸出資料夾,預設 `/workspace/h3`;掛 Network Volume 時模型會留著,下次不用重抓 |

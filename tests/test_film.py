@@ -8,7 +8,7 @@ SAMPLE = os.path.join(ROOT, "films", "lantern", "film.json"); FF = shutil.which(
 
 class Fake(http.server.BaseHTTPRequestHandler):
     """假的 ComfyUI:每個任務立刻完成,影片內容就是任務名稱,可以分辨抓到的是哪一次。"""
-    hist, saved, sent = {}, set(), []
+    hist, saved, sent, graphs, movie = {}, set(), [], [], None
     def log_message(self, *a): pass
     def out(self, b, c=200):
         b = b if isinstance(b, bytes) else json.dumps(b).encode(); self.send_response(c); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -16,13 +16,15 @@ class Fake(http.server.BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); p = u.path
         if p.endswith("/queue"): return self.out({"queue_running": [], "queue_pending": []})
         if "/history/" in p: i = p.rsplit("/", 1)[1]; return self.out({i: self.hist[i]} if i in self.hist else {})
+        if p.endswith("/models/loras"): return self.out([h3.LORAS["v1.0"][0]])
+        if p.endswith("/view") and self.movie: return self.out(open(self.movie, "rb").read())
         if p.endswith("/view"): return self.out(urllib.parse.parse_qs(u.query)["filename"][0].encode() + b" " * 30000)
         self.out({}, 404)
     def do_POST(self):
         b = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path.endswith("/exec"): return self.out({"stdout": "\n".join(self.saved), "stderr": "", "timedOut": False})
         if self.path.endswith("/upload/image"): return self.out({"name": re.search(rb'filename="([^"]+)"', b)[1].decode()})
-        g = json.loads(b)["prompt"]; i = f"p{len(self.hist)}"; o = {}
+        g = json.loads(b)["prompt"]; i = f"p{len(self.hist)}"; o = {}; self.graphs.append(g)
         for v in g.values():
             if v["class_type"] == "MiniMaxSaveLatent": self.saved.add(f"{v['inputs']['filename_prefix'][3:]}_{v['inputs']['clip_index']:05d}.safetensors"); self.sent.append("sample")
             if v["class_type"] == "MiniMaxLoadLatent": o = {"sv": {"images": [{"filename": v["inputs"]["latent_path"][3:] + ".mp4", "type": "output"}]}}
@@ -65,7 +67,39 @@ class Rules(Base):
             with self.subTest(name): E, W = film.check(self.film(edit)); self.assertEqual(E, []); self.assertTrue(any(want in x for x in W), W)
 
 
+    def test_new_fields(self):
+        P = [{"at": 0, "do": "She draws the lantern back"}, {"at": 1.2, "do": "She swings it forward"}]
+        def S(**k): return lambda d: d["shots"][1].update(k) or [d["shots"][1].pop(x) for x in [x for x, v in k.items() if v is None]]
+        for name, edit, want in [
+            ("phases 和 action", S(phases=P), "只能寫一個"), ("起點", S(action=None, phases=[{"at": 1, "do": "She waits"}]), "從 0 開始"), ("太晚", S(action=None, phases=P + [{"at": 5, "do": "She stops"}]), "只剪到"),
+            ("景別", S(frame="huge"), "frame"), ("模式", S(mode="dance"), "mode"), ("場景", S(place="moon"), "moon"), ("截圖太晚", S(first="@s01:9"), "超過"), ("截圖順序", S(like="@s03:1"), "前面"), ("like 和 first", S(first="@s01", like="@s01:1"), "留一個"), ("lora", lambda d: d.update(lora="v9"), "lora")]:
+            with self.subTest(name): self.assertTrue(any(want in x for x in film.check(self.film(edit))[0]), film.check(self.film(edit)))
+        self.assertTrue(any("單調" in x for x in film.check(self.film(lambda d: [s.update(frame="close") for s in d["shots"]]))[1]))
+        self.assertEqual(film.check(self.film(S(action=None, mode="fight", phases=P)))[0], [])
+
+
 class Compile(Base):
+    def test_places_faces_and_timecodes(self):
+        def e(d): d["places"] = {"b": {"look": "An old wooden bridge over a lake", "ref": "lantern_3.jpg"}}; d["cast"]["aya"]["manner"] = "Calm and a little shy"; d["shots"][1].update(place="b", frame="close", mode="talk", face="Her brows relax", like="@s01"); d["shots"][1].pop("action"); d["shots"][1]["phases"] = [{"at": 0, "do": "She breathes in"}, {"at": 2, "do": "She looks down"}]
+        F = self.film(e); s = F.shots[1]; p = film.still_prompt(F, s, 0); v = film.video_prompt(F, s, 0); r = [os.path.basename(x) for x in film.refs(F, s)]
+        self.assertIn("LOCATION: An old wooden bridge", p); self.assertIn("Close-up of the face", p); self.assertIn("LAST attached picture", p); self.assertEqual((r[0], r[-1]), ("lantern_3.jpg", "s01_0.jpg"))
+        for x in ("00:00.000-00:02.000: She breathes in.", f"00:02.000-{141 / 24:09.3f}"[:10], "Her brows relax.", "Calm and a little shy."): self.assertIn(x, v)
+    def test_timecodes_skip_the_locked_overlap(self):
+        def e(d): d["shots"][2].update(first="lantern_1.jpg", beats=[{"action": "She waits", "last": "lantern_2.jpg", "seconds": 4}, {"phases": [{"at": 0, "do": "She holds still"}, {"at": 1, "do": "She looks up"}], "last": "lantern_3.jpg", "seconds": 4}]); d["shots"][2].pop("last")
+        self.assertIn("00:01.625-00:02.625: She holds still.", film.video_prompt(F := self.film(e), F.shots[2], 1))
+    def test_tag_override(self):
+        F = self.film(lambda d: d["shots"][0].update(tags={"aya": "a woman with short dark-blue hair"})); v = film.video_prompt(F, F.shots[0], 0); self.assertIn("In the picture: a woman with short dark-blue hair.", v)
+        self.assertTrue(film.check(self.film(lambda d: d["shots"][0].update(tags={"bob": "x"})))[0])
+    def test_official_format(self):
+        F = self.film(lambda d: d.update(prompt_format="official") or d["shots"][2].update(line="回家吧")); v = film.video_prompt(F, F.shots[2], 0)
+        self.assertTrue(v.startswith("How the reference pictures align")); self.assertIn("aligns with the 8.00-second mark", v); self.assertIn("<d>[Chinese] 回家吧</d>", v)
+    def test_lora_profiles(self):
+        for n, (f, steps, shift, samp, grp) in h3.LORAS.items():
+            json.dump({"jobs": [{"id": "a", "prompt": "x", "lora": n}]}, open(p := os.path.join(self.d, "l.json"), "w")); j = h3.load(p)[0]; g = h3.Graph(); h3.sample(g, "x", j, [])
+            self.assertEqual((g["lora"]["inputs"]["lora_name"], g["sig"]["inputs"]["steps"], g["sig2"]["inputs"]["step"], g["shift"]["inputs"]["shift_video"], g["samp"]["inputs"]["sampler_name"]), (f, steps, steps // 2, shift, samp))
+            T = [l.split("\t") for l in open(os.path.join(ROOT, "pod", "models.tsv"), encoding="utf-8")]; self.assertTrue(any(l[0] == (grp or "core") and l[2] == f for l in T if len(l) > 5))
+        json.dump({"jobs": [{"id": "a", "prompt": "x", "lora": "v1.2"}]}, open(p, "w"))
+        with self.assertRaises(SystemExit): h3.load(p)
     def test_anchor_is_verbatim(self):
         F = self.film(); look = film.sent(F.cast["aya"]["look"])
         for s in F.shots: self.assertIn(film.sent(F.style) + " " + look, film.still_prompt(F, s, 0))
@@ -89,7 +123,7 @@ class Compile(Base):
 class Shoot(Base):
     def setUp(self):
         super().setUp(); self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake); threading.Thread(target=self.srv.serve_forever, daemon=True).start(); self.addCleanup(self.srv.server_close); self.addCleanup(self.srv.shutdown)
-        u = f"http://127.0.0.1:{self.srv.server_port}"; os.environ["H3_COMFY_URL"] = u; h3.API = u; h3.STATE = os.path.join(self.d, "state.json"); json.dump({"pod_id": "fake", "created": 0}, open(h3.STATE, "w")); Fake.hist.clear(); Fake.saved.clear(); Fake.sent.clear()
+        u = f"http://127.0.0.1:{self.srv.server_port}"; os.environ["H3_COMFY_URL"] = u; h3.API = u; h3.STATE = os.path.join(self.d, "state.json"); json.dump({"pod_id": "fake", "created": 0}, open(h3.STATE, "w")); Fake.hist.clear(); Fake.saved.clear(); Fake.sent.clear(); Fake.graphs.clear(); Fake.movie = None
     def read(self, *p): return open(os.path.join(self.d, *p), "rb").read(40).split()[0]
     def test_h3_retake_never_returns_old_clip(self):
         """V2.0 的錯誤:刪掉 mp4、改提示詞重跑,會接回舊任務而下載到舊影片。"""
@@ -102,6 +136,29 @@ class Shoot(Base):
         quiet(film.shoot, self.film()); self.assertEqual(len(Fake.sent), 4)
         quiet(film.shoot, self.film(lambda d: d["shots"][1].update(take=2))); self.assertEqual(len(Fake.sent), 5)
         self.assertNotEqual(self.read("clips", "s02.mp4"), first["s02"]); self.assertEqual(self.read("clips", "old", "s02_1.mp4"), first["s02"]); self.assertEqual(self.read("clips", "s01.mp4"), first["s01"])
+
+
+    def test_proof_is_reused(self):
+        quiet(film.proof, self.film(), {"s02"}); self.assertTrue(os.path.exists(os.path.join(self.d, "proof", "s02.mp4"))); self.assertFalse(any(k.startswith("sH") for k in Fake.graphs[0]))
+        n = len(Fake.graphs); quiet(film.shoot, self.film(), {"s02"}); g = Fake.graphs[n]; self.assertIn("low0", g); self.assertNotIn("sL0", g); self.assertIn("sH0", g); self.assertEqual(g["up0"]["inputs"]["samples"], ["low0", 0])
+        quiet(film.shoot, self.film(lambda d: d["shots"][1].update(take=2)), {"s02"}); self.assertIn("sL0", Fake.graphs[-2])
+    def test_missing_lora_is_reported(self):
+        with self.assertRaises(SystemExit) as x: quiet(film.shoot, self.film(lambda d: d.update(lora="fast4")))
+        self.assertIn("lora_fast4", str(x.exception)); self.assertEqual(Fake.graphs, [])
+    def test_pick_and_old_takes_format(self):
+        quiet(film.shoot, self.film()); a = self.read("clips", "s02.mp4"); T = os.path.join(self.d, "build", "takes.json"); d = json.load(open(T, encoding="utf-8")); json.dump({k: v["final"] for k, v in d.items()}, open(T, "w"))
+        quiet(film.shoot, self.film()); self.assertEqual(len(Fake.sent), 4)      # V2 的 takes.json 照樣認得
+        F = self.film(lambda d: d["shots"][1].update(take=2)); quiet(film.shoot, F); b = self.read("clips", "s02.mp4"); quiet(film.pick, F, "s02", 1)
+        self.assertEqual(self.read("clips", "s02.mp4"), a); self.assertEqual(self.read("clips", "old", "s02_2.mp4"), b); quiet(film.shoot, F); self.assertEqual(len(Fake.sent), 5)
+    @unittest.skipUnless(FF, "沒有 ffmpeg")
+    def test_grab_shoots_source_first_and_compare(self):
+        Fake.movie = os.path.join(self.d, "m.mp4"); subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=4", "-preset", "ultrafast", "-pix_fmt", "yuv420p", Fake.movie], check=True)
+        def e(d): d["shots"][3].update(first="@s03:2.5")
+        F = self.film(e); self.assertEqual(film.check(F)[0], []); out = quiet(film.shoot, F); self.assertIn("第 2/2 批", out); self.assertEqual(film.probe(os.path.join(self.d, "stills", "grab_s03_2.50.jpg"))[:2], (1920, 1088))
+        def e2(d): e(d); d["shots"][1].update(take=2, action="Her sleeves stir gently, the lantern stays at the same height")
+        quiet(film.shoot, F := self.film(e2)); F.log(event="note", id="s02", text="燈籠上浮"); o = quiet(film.compare, F, "s02"); self.assertEqual(len(Fake.sent), 5)
+        for x in ("第 1 次", "燈籠上浮", "+Her sleeves stir gently"): self.assertIn(x, o)
+        self.assertTrue(all(os.path.getsize(os.path.join(self.d, "review", f"compare_s02.{x}")) > 1000 for x in ("jpg", "mp4")))
 
 
 @unittest.skipUnless(FF, "沒有 ffmpeg")
