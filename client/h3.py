@@ -319,11 +319,11 @@ def run(path, out, only=None):
     for j in J:
         i = j["id"]; e = led.get(i)
         if os.path.exists(os.path.join(out, i + ".mp4")): continue
-        if e:
-            c, r = http("GET", f"{host}/history/{e['pid']}")
-            if e["pid"] in queued or (c == 200 and (r or {}).get(e["pid"], {}).get("status", {}).get("status_str") == "success"): pend[i] = e["pid"]; continue
         N = len(j["prompts"]); sig = json.dumps([j["prompts"], j["frames"], j["seed"], j["lo"], j["hi"], j["steps"], j["lora"]]) + "".join(hashlib.sha1(open(k, "rb").read()).hexdigest() for k in j["keys"])
         name = f"{i}_{hashlib.sha1(sig.encode()).hexdigest()[:8]}"
+        if e and e.get("name") == name:      # 內容改過(重拍)就不接回,否則會抓到舊影片
+            c, r = http("GET", f"{host}/history/{e['pid']}")
+            if e["pid"] in queued or (c == 200 and (r or {}).get(e["pid"], {}).get("status", {}).get("status_str") == "success"): pend[i] = e["pid"]; continue
         try:
             if f"{name}_{N:05d}.safetensors" not in saved:
                 for k in j["keys"]:
@@ -331,7 +331,7 @@ def run(path, out, only=None):
                 g = Graph(); sample(g, name, j, [cache[k] for k in j["keys"]]); samp[i] = submit(g)
             pend[i] = submit(decode(name, N))
         except RuntimeError as x: fail[i] = str(x); print("失敗", i, x, flush=True); continue
-        led[i] = {"pid": pend[i], "seed": j["seed"]}; json.dump(led, open(lp, "w", encoding="utf-8"))
+        led[i] = {"pid": pend[i], "seed": j["seed"], "name": name}; json.dump(led, open(lp, "w", encoding="utf-8"))
     print(f"待完成 {len(pend)} 個", flush=True); t0 = chk = time.time()
     while pend:
         for i, p in list(pend.items()):

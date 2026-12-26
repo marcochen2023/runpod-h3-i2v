@@ -4,3 +4,7 @@ pod_state*.json
 _ledger*.json
 *.key
 .env
+films/*/build/
+films/*/clips/
+films/*/review/
+films/*/out/

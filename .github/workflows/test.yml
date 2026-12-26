@@ -1,0 +1,13 @@
+name: test
+on:
+  push: {paths: ["client/**", "tests/**", "films/**", "examples/**", ".github/workflows/test.yml"]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - run: python3 -W ignore -m unittest discover -s tests -v

@@ -51,6 +51,19 @@ python client/h3.py down                          # 刪除 Pod,停止計費
 
 任務檔格式看 [examples/jobs.json](examples/jobs.json)。`size` 可用 `720p`、`720p-v`、`1080p`、`1080p-v`、`1080p-21x9`。
 
+## 方法四:從企劃做到成片
+
+`client/film.py` 是上游的導演層:寫一份 `film.json`,它會檢查規則、組合提示詞、估價、生成關鍵幀,再交給 `h3.py` 拍,最後驗收和剪輯。
+
+```
+python client/film.py build  films/lantern/film.json    # 檢查、輸出製片單和估價,不花錢
+python client/film.py shoot  films/lantern/film.json    # 要先用 h3.py 開好 Pod
+python client/film.py review films/lantern/film.json    # 每鏡輸出 6 格檢查圖,需要 ffmpeg
+python client/film.py cut    films/lantern/film.json    # 剪成 out/lantern.mp4
+```
+
+範例片的關鍵幀已備齊,可以直接拍。給 AI 助理用的說明在 [skills/h3-director/SKILL.md](skills/h3-director/SKILL.md);流程和欄位也看這份。離線測試:`python -W ignore -m unittest discover -s tests`。
+
 ## 環境變數
 
 | 變數 | 作用 |
@@ -64,6 +77,7 @@ python client/h3.py down                          # 刪除 Pod,停止計費
 
 - **ComfyUI 沒有登入機制**,知道 Pod 網址的人就能使用。不要公開 Pod ID,不要把金鑰放進 Pod,用完就刪除。
 - 本儲存庫的腳本採 MIT 授權。**模型不在這裡**,它適用 [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE):授權地域不含歐盟、英國、南韓、美國;商用要在介面標示「MiniMax H3」;年營收超過 2,000 萬美元要另外取得書面授權。使用前請自己讀過全文。
+- 導演層的錨點、單一運鏡、雙層聲音等概念參考 [viral-video-director](https://github.com/ayi-ai/viral-video-director)(MIT),規則和程式為重新撰寫。
 - 用到的專案:[ComfyUI](https://github.com/comfyanonymous/ComfyUI)(GPL-3.0)、[ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream)(MIT)、[Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3)、[lightx2v/Minimax-h3-Turbo](https://huggingface.co/lightx2v/Minimax-h3-Turbo)。
 
 Powered by MiniMax H3. 範例圖由 AI 生成。

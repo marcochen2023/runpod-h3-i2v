@@ -1,0 +1,33 @@
+{
+ "title": "lantern",
+ "size": "1080p",
+ "look": "anime",
+ "seconds": 20,
+ "style": "High-quality 2D Japanese anime film, painterly background, clean line art, warm paper-lantern light against a cool blue dusk, soft film grain, 35mm lens",
+ "style_video": "High-quality 2D Japanese anime film, painterly background, soft warm and cool light",
+ "cast": {
+  "aya": {
+   "look": "Aya, a young adult woman in her twenties with short windswept dark-blue hair, a deep teal haori with a faint pale leaf pattern over a white kimono with a dark sash, wooden sandals, and one round glowing orange paper lantern with dark wooden rims",
+   "tag": "a woman with short dark-blue hair in a teal haori and white kimono, with one round glowing paper lantern",
+   "ref": "../../examples/lantern_1.jpg"
+  }
+ },
+ "shots": [
+  {"id": "s01", "role": "hook", "cut": 3, "cast": ["aya"],
+   "scene": "Extreme wide shot. A long wooden bridge crosses a dark still lake at dusk, mountains behind. Aya stands small at the right third of the frame on the bridge, her lantern is the only warm light, its reflection lies on the water. The left two thirds stay empty and calm",
+   "camera": "push_in", "action": "She takes one slow step forward, the reflection of the light trembles on the water",
+   "ambient": "quiet lake water and distant crickets", "foley": "one soft wooden step on the planks"},
+  {"id": "s02", "role": "detail", "cut": 5, "cast": ["aya"],
+   "scene": "Close-up of the round paper lantern held between both of Aya's hands in front of her sash, visible paper fibres and thin bamboo ribs, warm light on her fingers, blue dusk out of focus behind. Her face is outside the frame",
+   "camera": "locked", "action": "Her fingers settle gently around the upper rim and the lantern sways a little",
+   "ambient": "a soft evening breeze over water", "foley": "a faint rustle of stretched paper"},
+  {"id": "s03", "role": "contact", "cut": 7, "cast": ["aya"], "first": "../../examples/lantern_1.jpg", "last": "../../examples/lantern_2.jpg",
+   "scene": "Full shot of Aya on the bridge at dusk, the lantern in both hands at her waist",
+   "camera": "locked", "action": "She slowly raises the lantern from her waist to her chest, lifts her eyes to the viewer and smiles gently",
+   "ambient": "quiet lake water and distant crickets", "foley": "a light rustle of sleeves"},
+  {"id": "s04", "role": "hero", "cut": 5, "cast": ["aya"], "first": "@s03", "last": "../../examples/lantern_3.jpg",
+   "scene": "Full shot of Aya on the bridge at dusk, the lantern in both hands at her chest",
+   "camera": "locked", "action": "She holds the pose for a beat, then turns her head to screen right and looks out over the lake",
+   "ambient": "a soft evening breeze, distant crickets", "foley": "one small ripple of water"}
+ ]
+}
