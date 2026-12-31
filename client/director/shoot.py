@@ -6,8 +6,9 @@ from .prompts import build, jobs
 from .stills import grab
 
 
-def signature(F, j):
-    t = [j["prompts"], j["frames"], j["seed"], F.size] + ([F.lora] if F.lora != "v1.0" else [])
+def signature(F, j, draft=False):
+    """決定要不要重拍的指紋。加速只影響正片,不列入試拍的指紋。"""
+    t = [j["prompts"], j["frames"], j["seed"], F.size] + ([F.lora] if F.lora != "v1.0" else []) + ([j["accel"]] if not draft and "accel" in j else [])
     return hashlib.sha1((json.dumps(t) + "".join(sha(F.p("build", k)) for k in j["keys"])).encode()).hexdigest()
 
 
@@ -35,7 +36,7 @@ def shoot(F, only=None, draft=False):
         if miss := grab(F, wave): sys.exit("\n".join("✘ " + x for x in miss))
         gone = sorted({os.path.basename(k) for s in F.shots if s["id"] in wave for k in F.keys(s) if not os.path.isfile(k)})
         if gone: sys.exit(f"缺少關鍵幀 {gone}:先執行 stills,看過之後再重跑同一指令接續")
-        J = {j["id"]: j for j in jobs(F, F.p("build"))["jobs"] if j["id"] in wave}; S = {i: signature(F, j) for i, j in J.items()}; T = F.takes()
+        J = {j["id"]: j for j in jobs(F, F.p("build"))["jobs"] if j["id"] in wave}; S = {i: signature(F, j, draft) for i, j in J.items()}; T = F.takes()
         for i, g in S.items():
             f = F.p(folder, i + ".mp4"); was = T.get(i, {}).get(stage)
             if not os.path.exists(f) or was == g: continue
@@ -46,7 +47,7 @@ def shoot(F, only=None, draft=False):
         finally:
             for i, g in S.items():
                 if i in had or not os.path.exists(F.p(folder, i + ".mp4")): continue
-                T.setdefault(i, {})[stage] = g; F.log(event="take", id=i, stage=stage, sig=g, gpu=h3.state().get("gpu"), size=F.size, lora=F.lora, seed=J[i]["seed"], frames=J[i]["frames"], prompts=J[i]["prompts"])
+                T.setdefault(i, {})[stage] = g; F.log(event="take", id=i, stage=stage, sig=g, gpu=h3.state().get("gpu"), size=F.size, lora=F.lora, accel="off" if draft else J[i].get("accel", "off"), seed=J[i]["seed"], frames=J[i]["frames"], prompts=J[i]["prompts"])
             F.save_takes(T)
 
 

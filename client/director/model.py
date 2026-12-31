@@ -43,7 +43,7 @@ class Film:
         self.title, self.size, self.look = str(d.get("title", "")), d.get("size", "1080p"), d.get("look", "photo")
         self.style, self.style_video = d.get("style", ""), d.get("style_video") or d.get("style", "")
         self.avoid = d.get("avoid", AVOID.get(self.look, "")); self.cast, self.places, self.shots = d.get("cast", {}), d.get("places", {}), d.get("shots", [])
-        self.music, self.target, self.lora = d.get("music"), d.get("seconds"), d.get("lora", "v1.0"); self.official = d.get("prompt_format") == "official"
+        self.music, self.target, self.lora = d.get("music"), d.get("seconds"), d.get("lora", "v1.0"); self.accel = d.get("accel", "off"); self.official = d.get("prompt_format") == "official"
         for s in self.shots:
             s["id"] = str(s.get("id", "?")); s.setdefault("cast", []); s.setdefault("camera", "locked"); s.setdefault("mode", "")
             s["parts"] = s.get("beats") or [{k: s.get(k) for k in ("action", "phases", "face", "end", "last", "line")}]
@@ -70,6 +70,12 @@ class Film:
     def place(self, s): return self.places.get(s.get("place") or "", {})
 
     def keys(self, s): return [x for x in (self.still(s, k) for k in range(len(s["parts"]) + 1)) if x]
+
+    def accel_of(self, s):
+        """這一鏡實際用的加速。整片設定碰到不適合的鏡頭會自動降級;鏡頭自己寫的 accel 照用。"""
+        if s.get("accel"): return s["accel"]
+        weak = len(s["parts"]) > 1 or s["mode"] == "fight"      # 長鏡頭:Hourglass 不支援遮罩;武戲:快動作是它的弱點
+        return {"hourglass": "off", "max": "sol"}.get(self.accel, self.accel) if weak else self.accel
 
     def frames(self, s):
         """拍攝長度由剪輯長度倒推:剪輯長度 + 預留。長鏡頭每段用自己的 seconds,第 2 段起再加重疊的 39 幀。"""

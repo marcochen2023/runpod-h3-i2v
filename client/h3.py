@@ -41,6 +41,11 @@ M = {"unet": ("diffusion_models", "minimax_h3_fl2va_pruned_int8_convrot.safetens
 LORAS = {"v1.0": (M["lora"][1], 8, 12, "res_multistep", ""),
          "v1.1": ("minimax_h3_fl2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors", 8, 6, "res_multistep", "lora_v11"),
          "fast4": ("minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors", 4, 6, "euler", "lora_fast4")}
+# 第二次取樣的加速:(Sol 稀疏注意力 tau, Hourglass 設定)。只套在放大後的取樣,試拍和構圖不受影響
+HG = dict(start_sigma=1.0, end_sigma=0.0, keep_norm=False, detail_percent=0, native_every=0, size_bias=0, light_blocks=0, preserve_audio=0)
+HQ = {**HG, "first_blocks": 6, "last_blocks": 14, "face_percent": 9, "adaptive_percent": 16, "hierarchical": True, "temporal_protection": .2, "temporal_consistency": .3}      # 外掛作者的畫質預設
+HF = {**HG, "first_blocks": 4, "last_blocks": 16, "face_percent": 20, "adaptive_percent": 0, "hierarchical": False, "temporal_protection": 0, "temporal_consistency": 0}      # 參考影片的設定
+ACCEL = {"off": (None, None), "sol": (1.3, None), "hourglass": (None, HQ), "max": (1.3, HF)}
 if os.environ.get("H3_VAE") == "int8": M["vae"] = ("vae", "minimax_h3_video_vae_int8_convrot.safetensors")      # 要用 --extra vae_int8 開機
 # 尺寸:(第一次取樣, 放大後第二次取樣);第二項是 None 表示不放大。寬高都必須是 32 的倍數
 SIZES = {"720p": ((1280, 736), None), "720p-v": ((736, 1280), None), "1080p": ((1184, 672), (1920, 1088)), "1080p-v": ((672, 1184), (1088, 1920)),
@@ -195,7 +200,7 @@ def load(path, only=None):
     """一般鏡頭:first、last(可省略)、prompt、seconds。長鏡頭:keys(關鍵幀清單)、prompts、frames,一段一項。舊版兩種任務檔都相容。"""
     J = json.load(open(path, encoding="utf-8")); base = os.path.dirname(os.path.abspath(path)); d = J.get("defaults", {}); out, bad, seen = [], [], set()
     for x in J["jobs"]:
-        j = {"size": "1080p", "seconds": 4, "lora": "v1.0", **d, **x}; i = str(j.get("id", "?")); j["id"] = i
+        j = {"size": "1080p", "seconds": 4, "lora": "v1.0", "accel": "off", **d, **x}; i = str(j.get("id", "?")); j["id"] = i
         if only and i not in only: continue
         if i in seen or not i.replace("_", "").replace("-", "").isalnum(): bad.append(f"{i}: id 重複或含特殊字元")
         seen.add(i)
@@ -215,6 +220,9 @@ def load(path, only=None):
         if n == 1 and len(j["keys"]) > 2: bad.append(f"{i}: 一般鏡頭最多首尾兩張圖")
         if j["lora"] == "v1.2": bad.append(f"{i}: 加速 LoRA v1.2 是給未裁剪主模型用的,和這裡的裁剪版不合,請改用 v1.0 或 v1.1"); continue
         if j["lora"] not in LORAS: bad.append(f"{i}: lora 只能是 {list(LORAS)}"); continue
+        if j["accel"] not in ACCEL: bad.append(f"{i}: accel 只能是 {list(ACCEL)}"); continue
+        if j["accel"] != "off" and not j["hi"]: bad.append(f"{i}: accel 只作用在 1080P 的第二次取樣,這個尺寸用不到")
+        if ACCEL[j["accel"]][1] and n > 1: bad.append(f"{i}: 長鏡頭的接續段帶遮罩,Hourglass 不支援;accel 只能用 sol 或 off")
         j.setdefault("steps", LORAS[j["lora"]][1])
         j["keys"] = [os.path.join(base, k) for k in j["keys"]]; bad += [f"{i}: 找不到圖片 {k}" for k in j["keys"] if not os.path.isfile(k)]
         j.setdefault("seed", int(hashlib.sha1((i + j["prompts"][0]).encode()).hexdigest()[:10], 16)); out.append(j)
@@ -230,8 +238,17 @@ class Graph(dict):
 
 def names(j):
     """(試拍的 latent 名稱, 正片的 latent 名稱)。由內容算出,改過任何會影響畫面的設定就會換名字。"""
-    pic = "".join(hashlib.sha1(open(k, "rb").read()).hexdigest() for k in j["keys"]); h = lambda hi: hashlib.sha1((json.dumps([j["prompts"], j["frames"], j["seed"], j["lo"], hi, j["steps"], j["lora"]]) + pic).encode()).hexdigest()[:8]
+    pic = "".join(hashlib.sha1(open(k, "rb").read()).hexdigest() for k in j["keys"]); h = lambda hi: hashlib.sha1((json.dumps([j["prompts"], j["frames"], j["seed"], j["lo"], hi, j["steps"], j["lora"]] + ([j["accel"]] if hi != "proof" and j.get("accel", "off") != "off" else [])) + pic).encode()).hexdigest()[:8]
     return f"{j['id']}_{h('proof')}", f"{j['id']}_{h(j['hi'])}"
+
+
+def speedup(g, j, m):
+    """第二次取樣用的模型。順序固定:稀疏注意力在前,Hourglass 在後。"""
+    tau, hg = ACCEL[j.get("accel", "off")]
+    if tau: m = [g.add("sol", "BlockSparseAttention", model=m, selection="sol-attn", **{"selection.tau": tau}, start_percent=.2, end_percent=1.0, dense_blocks="", min_tokens=12288, extra_tokens=256, sink_conditioning="exact_kv_and_rows", verbose=True), 0]
+    # start_sigma 每個任務略有不同:外掛被 ComfyUI 快取重用時,有人回報第二次會變慢。第二次取樣從 0.96 以下開始,這裡 0.97 以上的差別不影響畫面
+    if hg: m = [g.add("hg", "MiniMaxH3TokenHourglass", model=m, **{**hg, "start_sigma": round(.97 + j["seed"] % 299 / 10000, 4)}), 0]
+    return m
 
 
 def sample(g, name, j, imgs, save=True, low=None):
@@ -245,14 +262,15 @@ def sample(g, name, j, imgs, save=True, low=None):
     if j["hi"]: a("sig2", "SplitSigmas", sigmas=["sig", 0], step=j["steps"] // 2); a("upm", "LatentUpscaleModelLoader", model_name=M["up"][1])
     if N > 1: a("cfg", "MiniMaxPrefixCacheConfig", cache_mode="Native Masked AV (Recommended)", continuation_frames=str(OVER), audio_tail_carryover="Match Video Handover", audio_feather_ticks=0,
                 video_context_denoise=0.0, audio_continuation_mode="Masked Prefix", anchor_sink_mode="Off (Default)", tail_noise_aug=0.0, spectral_clamp_strength=0.0, dit_feature_guard=0.0, ref_lighting_balance=1.0)
+    fast = speedup(g, j, m) if j["hi"] else m
     for k, f in enumerate(imgs): a(f"img{k}", "LoadImage", image=f)
     for n in range(N):
         def stage(tag, size, latent, sigmas, prev):
             c = dict(clip=["clip", 0], vae=["vae", 0], prompt=j["prompts"][n], width=size[0], height=size[1], length=j["frames"][n])
             if n < len(imgs): c["first_frame"] = [f"img{n}", 0]
             if n + 1 < len(imgs): c["last_frame"] = [f"img{n + 1}", 0]
-            cond = a(f"c{tag}{n}", "MiniMaxH3ImageToVideo", **c); mod, con, lat = m, [cond, 0], latent or [cond, 1]
-            if prev: p = a(f"p{tag}{n}", "MiniMaxPrefixCacheApplier", model=m, conditioning=con, cache_config=["cfg", 0], context_latent=prev, target_latent=lat); mod, con, lat = [p, 0], [p, 1], [p, 3]
+            cond = a(f"c{tag}{n}", "MiniMaxH3ImageToVideo", **c); base = fast if tag == "H" else m; mod, con, lat = base, [cond, 0], latent or [cond, 1]
+            if prev: p = a(f"p{tag}{n}", "MiniMaxPrefixCacheApplier", model=base, conditioning=con, cache_config=["cfg", 0], context_latent=prev, target_latent=lat); mod, con, lat = [p, 0], [p, 1], [p, 3]
             a(f"g{tag}{n}", "BasicGuider", model=mod, conditioning=con); a(f"n{tag}{n}", "RandomNoise", noise_seed=j["seed"] + 1000 * n)
             return [a(f"s{tag}{n}", "SamplerCustomAdvanced", noise=[f"n{tag}{n}", 0], guider=[f"g{tag}{n}", 0], sampler=["samp", 0], sigmas=sigmas, latent_image=lat), 0]
         r = [a(f"low{n}", "MiniMaxLoadLatent", latent_path=f"h3/{low}", clip_index=n + 1), 0] if low else stage("L", j["lo"], None, ["sig", 0], [f"sL{n - 1}", 0] if n else None)
@@ -337,6 +355,9 @@ def run(path, out, only=None, draft=False):
     for v in {j["lora"] for j in J} - {"v1.0"}:
         c, r = http("GET", host + "/models/loras", timeout=30)
         if c == 200 and LORAS[v][0] not in r: sys.exit(f"這台 Pod 沒有安裝 {v},開機時要加 --extra {LORAS[v][4]}")
+    if not draft:
+        for hit, node in ((any(ACCEL[j["accel"]][0] for j in J), "BlockSparseAttention"), (any(ACCEL[j["accel"]][1] for j in J), "MiniMaxH3TokenHourglass")):
+            if hit and node not in (http("GET", f"{host}/object_info/{node}", timeout=30)[1] or {}): sys.exit(f"這台 Pod 沒有 {node} 節點:安裝腳本是 3.1 以前的版本,或外掛下載失敗。改用 --mode inline 重新開機,或把 accel 設成 off")
     queued = {x[1] for k in ("queue_running", "queue_pending") for x in q[k]}; saved = sh(f"ls {DATA}/output/h3 2>/dev/null")
     for j in J:
         i = j["id"]; e = led.get(i)

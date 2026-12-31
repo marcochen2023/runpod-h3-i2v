@@ -8,7 +8,7 @@ SAMPLE = os.path.join(ROOT, "films", "lantern", "film.json"); FF = shutil.which(
 
 class Fake(http.server.BaseHTTPRequestHandler):
     """假的 ComfyUI:每個任務立刻完成,影片內容就是任務名稱,可以分辨抓到的是哪一次。"""
-    hist, saved, sent, graphs, movie = {}, set(), [], [], None
+    hist, saved, sent, graphs, movie, nodes = {}, set(), [], [], None, ("BlockSparseAttention", "MiniMaxH3TokenHourglass")
     def log_message(self, *a): pass
     def out(self, b, c=200):
         b = b if isinstance(b, bytes) else json.dumps(b).encode(); self.send_response(c); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -17,6 +17,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if p.endswith("/queue"): return self.out({"queue_running": [], "queue_pending": []})
         if "/history/" in p: i = p.rsplit("/", 1)[1]; return self.out({i: self.hist[i]} if i in self.hist else {})
         if p.endswith("/models/loras"): return self.out([h3.LORAS["v1.0"][0]])
+        if "/object_info/" in p: n = p.rsplit("/", 1)[1]; return self.out({n: {}} if n in self.nodes else {})
         if p.endswith("/view") and self.movie: return self.out(open(self.movie, "rb").read())
         if p.endswith("/view"): return self.out(urllib.parse.parse_qs(u.query)["filename"][0].encode() + b" " * 30000)
         self.out({}, 404)
@@ -87,6 +88,12 @@ class Compile(Base):
     def test_timecodes_skip_the_locked_overlap(self):
         def e(d): d["shots"][2].update(first="lantern_1.jpg", beats=[{"action": "She waits", "last": "lantern_2.jpg", "seconds": 4}, {"phases": [{"at": 0, "do": "She holds still"}, {"at": 1, "do": "She looks up"}], "last": "lantern_3.jpg", "seconds": 4}]); d["shots"][2].pop("last")
         self.assertIn("00:01.625-00:02.625: She holds still.", film.video_prompt(F := self.film(e), F.shots[2], 1))
+    def test_scars_and_job_titles_are_not_fire(self):
+        def v(look):
+            F = self.film(lambda d: (d["cast"].update(ken={"look": look, "tag": "a man in a grey coat"}), d["shots"][0].update(cast=["ken"], scene="A man stands on a wet stone path"))); return film.video_prompt(F, F.shots[0], 0)
+        self.assertNotIn("Flames and lights", v("Ken, an adult lantern keeper with faded burn scars on one hand, a grey coat"))
+        t = v("Ken, an adult man in a grey coat holding a paper lantern"); self.assertIn("Every paper lantern stays closed", t); self.assertNotIn("Flames", t)      # 實拍:只有燈籠時提到 flame 會憑空噴火
+        self.assertIn("Flames and lights", v("Ken, an adult man in a grey coat with a burning torch"))
     def test_tag_override(self):
         F = self.film(lambda d: d["shots"][0].update(tags={"aya": "a woman with short dark-blue hair"})); v = film.video_prompt(F, F.shots[0], 0); self.assertIn("In the picture: a woman with short dark-blue hair.", v)
         self.assertTrue(film.check(self.film(lambda d: d["shots"][0].update(tags={"bob": "x"})))[0])
@@ -113,6 +120,30 @@ class Compile(Base):
         for size in h3.SIZES:
             for sec in (2, 3, 5, 7, 11):
                 n = self.film(lambda d: (d.update(size=size), d["shots"][0].update(cut=sec))); f = n.frames(n.shots[0])[0]; self.assertEqual((f - 5) % 17, 0); self.assertGreaterEqual(f, sec * 24 + film.HANDLE); self.assertLessEqual(f, 294)
+    def test_accel_only_touches_the_second_stage(self):
+        p = os.path.join(self.d, "l.json"); N = {}
+        def job(**k): json.dump({"jobs": [{"id": "a", "prompt": "x", "seed": 5, **k}]}, open(p, "w")); return h3.load(p)[0]
+        for n, (tau, hg) in h3.ACCEL.items():
+            j = job(accel=n); g = h3.Graph(); h3.sample(g, "x", j, []); N[n] = h3.names(j); self.assertEqual(g["gL0"]["inputs"]["model"], ["ck", 0]); self.assertEqual(g["sig"]["inputs"]["model"], ["ck", 0])
+            self.assertEqual(g["gH0"]["inputs"]["model"], ["hg" if hg else "sol" if tau else "ck", 0]); self.assertEqual(("sol" in g, "hg" in g), (bool(tau), bool(hg)))
+            if hg: self.assertEqual(g["hg"]["inputs"]["model"], ["sol" if tau else "ck", 0]); self.assertTrue(.97 <= g["hg"]["inputs"]["start_sigma"] < 1)
+        self.assertEqual(h3.names(job()), N["off"]); self.assertEqual(len({v[0] for v in N.values()}), 1); self.assertEqual(len({v[1] for v in N.values()}), 4)      # 試拍共用,正片各自命名
+        for k in (dict(accel="fast"), dict(accel="max", size="720p"), dict(accel="hourglass", prompt=None, prompts=["a", "b"], keys=["lantern_1.jpg"] * 2, frames=[124, 124])):
+            with self.assertRaises(SystemExit): job(**k)
+        j = job(accel="sol", prompt=None, prompts=["a", "b"], keys=["lantern_1.jpg"] * 2, frames=[124, 124]); g = h3.Graph(); h3.sample(g, "x", j, ["a.jpg"] * 2); self.assertEqual((g["pH1"]["inputs"]["model"], g["pL1"]["inputs"]["model"]), (["sol", 0], ["ck", 0]))
+        for lo, hi in h3.SIZES.values(): self.assertFalse(hi and any(v % 64 for v in hi))      # Hourglass 要求 64 的倍數
+    def test_accel_in_film(self):
+        A = lambda e: {j["id"]: j.get("accel", "off") for j in film.jobs(self.film(e), self.d)["jobs"]}
+        self.assertEqual(set(A(lambda d: d.update(accel="max")).values()), {"max"}); self.assertEqual(set(A(lambda d: None).values()), {"off"})
+        self.assertEqual(A(lambda d: (d.update(accel="max"), d["shots"][1].update(mode="fight"), d["shots"][2].update(accel="off")))["s02"], "sol")      # 武戲自動降級
+        self.assertEqual(A(lambda d: (d.update(accel="max"), d["shots"][1].update(mode="fight", accel="max")))["s02"], "max")
+        for e in (lambda d: d.update(accel="fast"), lambda d: d["shots"][0].update(accel="fast"), lambda d: d.update(accel="sol", size="720p")): self.assertTrue(any("accel" in x for x in film.check(self.film(e))[0]))
+        two = lambda d: d["shots"][3].update(accel="hourglass", beats=[{"action": "She holds still", "end": "x", "seconds": 3}, {"action": "She holds still", "seconds": 2}]); self.assertTrue(any("遮罩" in x for x in film.check(self.film(two))[0]))
+    def test_workflow_files_are_wired(self):
+        for f in os.listdir(os.path.join(ROOT, "workflows")):
+            d = json.load(open(os.path.join(ROOT, "workflows", f), encoding="utf-8")); N = {n["id"]: n for n in d["nodes"]}; self.assertEqual(len({l[0] for l in d["links"]}), len(d["links"]))
+            for i, a, x, b, y, t in d["links"]: self.assertIn(i, N[a]["outputs"][x]["links"], f); self.assertEqual(N[b]["inputs"][y]["link"], i, f)
+            self.assertEqual({i["link"] for n in d["nodes"] for i in n.get("inputs", []) if i.get("link")}, {l[0] for l in d["links"]}, f); self.assertGreaterEqual(d["last_node_id"], max(N)); self.assertGreaterEqual(d["last_link_id"], max(l[0] for l in d["links"]))
     def test_h3_accepts_jobs_including_long_shot(self):
         def e(d): d["shots"][2].pop("first"); d["shots"][2].pop("last"); d["shots"][2].update(first="lantern_1.jpg", cut=8, beats=[{"action": "She raises the lantern", "last": "lantern_2.jpg", "seconds": 4}, {"action": "She holds still for a beat, then looks to screen right", "last": "lantern_3.jpg", "seconds": 4}]); d.pop("seconds")
         F = self.film(e); quiet(film.build, F); J = {j["id"]: j for j in h3.load(os.path.join(self.d, "build", "jobs.json"))}
@@ -142,6 +173,14 @@ class Shoot(Base):
         quiet(film.proof, self.film(), {"s02"}); self.assertTrue(os.path.exists(os.path.join(self.d, "proof", "s02.mp4"))); self.assertFalse(any(k.startswith("sH") for k in Fake.graphs[0]))
         n = len(Fake.graphs); quiet(film.shoot, self.film(), {"s02"}); g = Fake.graphs[n]; self.assertIn("low0", g); self.assertNotIn("sL0", g); self.assertIn("sH0", g); self.assertEqual(g["up0"]["inputs"]["samples"], ["low0", 0])
         quiet(film.shoot, self.film(lambda d: d["shots"][1].update(take=2)), {"s02"}); self.assertIn("sL0", Fake.graphs[-2])
+    def test_accel_retakes_only_the_final(self):
+        F = self.film(); quiet(film.proof, F, {"s02"}); quiet(film.shoot, F, {"s02"}); n = len(Fake.graphs); G = self.film(lambda d: d["shots"][1].update(accel="max"))
+        quiet(film.proof, G, {"s02"}); self.assertEqual(len(Fake.graphs), n)      # 只改加速,試拍不重跑
+        quiet(film.shoot, G, {"s02"}); g = Fake.graphs[n]; self.assertIn("low0", g); self.assertIn("hg", g); self.assertTrue(os.path.exists(os.path.join(self.d, "clips", "old", "s02_1.mp4"))); quiet(film.shoot, G, {"s02"}); self.assertEqual(len(Fake.graphs), n + 2)
+    def test_missing_plugin_is_reported(self):
+        Fake.nodes, keep = (), Fake.nodes; self.addCleanup(setattr, Fake, "nodes", keep)
+        with self.assertRaises(SystemExit) as x: quiet(film.shoot, self.film(lambda d: d.update(accel="max")))
+        self.assertIn("inline", str(x.exception)); self.assertEqual(Fake.graphs, []); quiet(film.shoot, self.film())
     def test_missing_lora_is_reported(self):
         with self.assertRaises(SystemExit) as x: quiet(film.shoot, self.film(lambda d: d.update(lora="fast4")))
         self.assertIn("lora_fast4", str(x.exception)); self.assertEqual(Fake.graphs, [])

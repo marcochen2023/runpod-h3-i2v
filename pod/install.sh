@@ -32,6 +32,8 @@ case "${1:-}" in
     get() { mkdir -p "$3"; git -C "$3" init -q; git -C "$3" fetch -q --depth 1 "$1" "$2"; git -C "$3" checkout -q FETCH_HEAD; }
     get "$COMFY_REPO" "$COMFY_COMMIT" "$COMFY"
     get "$PS_REPO" "$PS_COMMIT" "$COMFY/custom_nodes/ComfyUI-MiniMaxH3-PrefixStream"
+    # 選用外掛:抓不到只是不能用 Hourglass 加速,不擋住安裝
+    HG="$COMFY/custom_nodes/ComfyUI-H3-Hourglass"; get "$HG_REPO" "$HG_COMMIT" "$HG" || { rm -rf "$HG"; echo "⚠ Hourglass 外掛下載失敗,accel=hourglass/max 不能用"; }
     grep -vE '^#|^torch(vision|audio)?$' "$COMFY/requirements.txt" > /tmp/req.txt
     fast_pip -r /tmp/req.txt -c "$HERE/constraints.txt"
     touch "$COMFY/.h3_installed" ;;

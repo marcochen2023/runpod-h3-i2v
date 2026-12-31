@@ -51,10 +51,16 @@ def video_prompt(F, s, k):
     t += [motion(F, s, k), "One continuous take, no cuts.", sent(CAMERA.get(s["camera"], s["camera"]))]
     if b.get("face"): t.append("Facial performance, small and natural: " + sent(b["face"]))
     if MODES[s["mode"]]["extra"]: t.append(sent(MODES[s["mode"]]["extra"]))
-    if s["cast"] or has(CROWD, vis + " " + act): t.append("Nothing new enters the frame." + (" Every weapon keeps its shape and stays in the same hand." if has(SPAWN["武器"], vis) else ""))
+    free = s.get("free", [])      # 這一鏡允許改變的東西:light 光線和火焰可以增減,new 可以有新東西出現
+    if "new" in free: pass
+    elif s["cast"] or has(CROWD, vis + " " + act): t.append("Nothing new enters the frame." + (" Every weapon keeps its shape and stays in the same hand." if has(SPAWN["武器"], vis) else ""))
     else: t.append("No person, hand or creature ever enters the frame.")
-    if has(SPAWN["煙霧塵"], vis): t.append("Fog, smoke and dust stay thin flat veils with the density of the first frame.")
-    if has(SPAWN["火"] + "|lantern", vis): t.append("Flames and lights keep the size they have in the first frame.")
+    # 只有霧氣時不提 smoke/dust,否則薄霧會長成一團團的雲
+    if has(r"smoke|dust|ash(?:es)?", vis): t.append("Fog, smoke and dust stay thin flat veils with the density of the first frame.")
+    elif has(SPAWN["煙霧塵"], vis): t.append("The air stays as clear as in the first frame, with the same faint even haze.")
+    if "light" not in free:      # 只有燈籠時不能提到 flame/fire,否則畫面會憑空噴火
+        if has(r"lantern(?!s? (?:keeper|maker|bearer|seller))", vis): t.append("Every paper lantern stays closed and keeps the same soft glow, size and colour.")
+        elif has(SPAWN["火"], vis): t.append("Flames and lights keep the size they have in the first frame.")
     line = b.get("line")
     if line and F.official: t.append(f'(S1) says: <d>[{s.get("language", "Chinese").replace("Mandarin ", "")}] {line}</d>')
     elif line: t.append(f'The person speaks one line in {s.get("language", "Mandarin Chinese")} with clearly articulated lip movements, starting about half a second into the shot, then closes the mouth: "{line}"')
@@ -72,7 +78,7 @@ def jobs(F, base):
     J = []
     for s in F.shots:
         seed = s.get("seed", int(hashlib.sha1(f"{F.title}/{s['id']}".encode()).hexdigest()[:8], 16)) + 7919 * (int(s.get("take", 1)) - 1)
-        J.append({"id": s["id"], "keys": [os.path.relpath(k, base).replace("\\", "/") for k in F.keys(s)], "prompts": [video_prompt(F, s, k) for k in range(len(s["parts"]))], "frames": F.frames(s), "seed": seed})
+        J.append({"id": s["id"], "keys": [os.path.relpath(k, base).replace("\\", "/") for k in F.keys(s)], "prompts": [video_prompt(F, s, k) for k in range(len(s["parts"]))], "frames": F.frames(s), "seed": seed, **({"accel": x} if (x := F.accel_of(s)) != "off" else {})})
     return {"defaults": {"size": F.size, "lora": F.lora}, "jobs": J}
 
 
@@ -102,6 +108,7 @@ def build(F, quiet=False):
     for g, (m, usd) in SPEED.items():
         a, b = sec * m, sec * m * 1.5; print(f"  {g}: 生成約 {a / 60:.0f}–{b / 60:.0f} 分,含開機約 {(a / 3600 + .1) * usd:.2f}–{(b / 3600 + .1) * usd:.2f} 美元(不含檢查和重拍)")
     if h3.SIZES[F.size][1]: a = sec / SEC_PER_FRAME[F.size] * PROOF_SEC; print(f"  試拍(proof)全部鏡頭,5090 約 {a / 60:.0f}–{a * 1.5 / 60:.0f} 分;同一台 Pod 上的正片會沿用,不用重跑")
+    if fast := {j["id"]: j["accel"] for j in J["jobs"] if "accel" in j}: print("  加速(估價沒有折算):" + "、".join(f"{i} {x}" for i, x in fast.items()))
     if later := {os.path.basename(g[2]) for s in F.shots for g in F.grabs(s)} & {os.path.basename(x) for x in need}: print("  其中從影片截圖的,shoot 會在來源鏡頭拍好後自動取出:" + "、".join(sorted(later)))
     if not need: h3.load(F.p("build", "jobs.json")); print("✔ 任務檔可以拍攝")
     return J

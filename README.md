@@ -27,6 +27,7 @@ bash -c "curl -fsSL https://raw.githubusercontent.com/marcochen2023/runpod-h3-i2
 
 - `H3_first_last_720P`:快速預覽
 - `H3_first_last_1080P`:兩段取樣放大,正式輸出
+- `H3_first_last_1080P_fast`:同上,第二次取樣多接兩個加速節點。這張介面版還沒在 Pod 上執行過,批次版的同一設定實測過
 
 換掉①首幀、②尾幀圖,改③提示詞,按執行。只用首幀時,刪掉②節點。
 
@@ -50,6 +51,19 @@ python client/h3.py down                          # 刪除 Pod,停止計費
 ```
 
 任務檔格式看 [examples/jobs.json](examples/jobs.json)。`size` 可用 `720p`、`720p-v`、`1080p`、`1080p-v`、`1080p-21x9`。
+
+### 選用加速(3.1 新增)
+
+1080P 的時間大多花在放大後的第二次取樣。任務檔或 `film.json` 加上 `"accel"`,只加速這一段,構圖和試拍結果不變:
+
+| `accel` | 做法 | 長鏡頭 |
+|---|---|---|
+| `off` | 預設,和 3.0 完全相同 | 可 |
+| `sol` | **建議**。ComfyUI 內建的稀疏注意力,這一段省 40–48% | 可 |
+| `hourglass` | 中間層合併畫面 token,用外掛作者的畫質預設,省 38–42% | 不可 |
+| `max` | 兩者都用,採參考影片的設定,省 60–67%,線條會變軟 | 不可 |
+
+小臉、快動作、小字是 Hourglass 的弱點。數據來自 RTX 5090 上三個鏡頭的比較;另外用 `sol` 連續拍了 78 鏡,沒有越拍越慢。
 
 ## 方法四:從企劃做到成片
 
@@ -80,6 +94,7 @@ python client/film.py cut    films/lantern/film.json    # 剪成 out/lantern.mp4
 - **ComfyUI 沒有登入機制**,知道 Pod 網址的人就能使用。不要公開 Pod ID,不要把金鑰放進 Pod,用完就刪除。
 - 本儲存庫的腳本採 MIT 授權。**模型不在這裡**,它適用 [MiniMax H3 Community License](https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE):授權地域不含歐盟、英國、南韓、美國;商用要在介面標示「MiniMax H3」;年營收超過 2,000 萬美元要另外取得書面授權。使用前請自己讀過全文。
 - 導演層的錨點、單一運鏡、雙層聲音等概念參考 [viral-video-director](https://github.com/ayi-ai/viral-video-director)(MIT),規則和程式為重新撰寫。
+- 選用加速的外掛 [ComfyUI-H3-Hourglass](https://github.com/alisson-anjos/ComfyUI-H3-Hourglass)(GPL-3.0)在開機時從原作者的儲存庫下載,版本鎖定,不包含在這裡。
 - 用到的專案:[ComfyUI](https://github.com/comfyanonymous/ComfyUI)(GPL-3.0)、[ComfyUI-MiniMaxH3-PrefixStream](https://github.com/knoic/ComfyUI-MiniMaxH3-PrefixStream)(MIT)、[Comfy-Org/MiniMax-H3](https://huggingface.co/Comfy-Org/MiniMax-H3)、[lightx2v/Minimax-h3-Turbo](https://huggingface.co/lightx2v/Minimax-h3-Turbo)。
 
 Powered by MiniMax H3. 範例圖由 AI 生成。

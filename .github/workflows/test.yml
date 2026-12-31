@@ -1,6 +1,6 @@
 name: test
 on:
-  push: {paths: ["client/**", "tests/**", "films/**", "examples/**", ".github/workflows/test.yml"]}
+  push: {paths: ["client/**", "tests/**", "films/**", "examples/**", "workflows/**", "pod/**", ".github/workflows/test.yml"]}
   pull_request:
 permissions: {contents: read}
 jobs:

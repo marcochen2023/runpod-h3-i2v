@@ -5,7 +5,7 @@ from .model import ANCHOR, ASPECT, CAMERA, FPS, FRAMES, HANDLE, MODES, h3, probe
 
 HOLLOW = "epic|futuristic|stunning|masterpiece|breathtaking|awesome|gorgeous|cinematic magic|ultra[- ]realistic|8k|4k|best quality|award[- ]winning"
 # 會自己冒出來或越長越大的東西:只有畫面裡真的有,才可以在動作或聲音裡提到
-SPAWN = {"火": r"fire|flame|torch|burn\w*|candle|brazier|ember", "煙霧塵": r"smoke|fog|mist|dust|steam", "武器": r"sword|blade|katana|spear|gun|knife|dagger|bow and arrow"}
+SPAWN = {"火": r"fire|flame|torch|burning|candle|brazier|ember", "煙霧塵": r"smoke|fog|mist|dust|steam", "武器": r"sword|blade|katana|spear|gun|knife|dagger|bow and arrow"}
 CROWD = r"soldier|crowd|people|person|man|men|woman|women|hand|hands|rider|warrior|samurai|dancer|figure|child|children|creature|animal|horse|dog|cat|bird"
 
 
@@ -30,6 +30,8 @@ def check(F):
         if not v.get("look"): E.append(f"場景 {c}: 缺少 look(固定的場景描述)")
         if v.get("ref") and not os.path.isfile(F.p(v["ref"])): E.append(f"場景 {c}: 找不到參考圖 {v['ref']}")
     if F.lora not in h3.LORAS: E.append(f"lora 只能是 {list(h3.LORAS)}")
+    if F.accel not in h3.ACCEL: E.append(f"accel 只能是 {list(h3.ACCEL)}"); return E, W
+    if not h3.SIZES[F.size][1] and (F.accel != "off" or any(s.get("accel", "off") != "off" for s in F.shots)): E.append(f"accel 只作用在 1080P 的第二次取樣,{F.size} 用不到")
     for where, t in [("style", F.style), ("style_video", F.style_video)] + [(f"角色 {c}", f"{v.get('look', '')} {v.get('tag', '')}") for c, v in F.cast.items()] + [(f"場景 {c}", v.get("look")) for c, v in F.places.items()]:
         if m := has(HOLLOW, t): E.append(f"{where}: 刪掉空泛的形容詞「{m[0]}」,改寫看得見的材質、光線或構圖")
     if not F.shots: E.append("沒有任何鏡頭")
@@ -42,7 +44,11 @@ def check(F):
         if bad := set(s.get("tags", {})) - set(s["cast"]): E.append(f"{i}: tags 裡的 {sorted(bad)} 不在這一鏡的 cast")
         if s.get("place") and s["place"] not in F.places: E.append(f"{i}: places 裡沒有定義 {s['place']}")
         if s.get("frame") and s["frame"] not in FRAMES: E.append(f"{i}: frame 只能是 {list(FRAMES)}")
+        if bad := set(s.get("free", [])) - {"light", "new"}: E.append(f"{i}: free 只能是 light(光線可以變化)或 new(可以有新東西出現),不認得 {sorted(bad)}")
         if s["mode"] not in MODES: E.append(f"{i}: mode 只能是 {[m for m in MODES if m]}"); continue
+        if s.get("accel", "off") not in h3.ACCEL: E.append(f"{i}: accel 只能是 {list(h3.ACCEL)}")
+        elif h3.ACCEL[s.get("accel", "off")][1] and len(P) > 1: E.append(f"{i}: 長鏡頭不能用 {s['accel']},接續段的遮罩 Hourglass 不支援;改用 sol 或 off")
+        elif h3.ACCEL[s.get("accel", "off")][1] and s["mode"] == "fight": W.append(f"{i}: 武戲用 {s['accel']},快動作是 Hourglass 的弱點,記得和 off 比較")
         f = s.get("first") or ""
         for k in ("first", "like"):
             x = s.get(k) or ""

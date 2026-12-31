@@ -36,7 +36,7 @@ def compare(F, i):
     a, b = V[-2:]; subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", a[1], "-i", b[1], "-filter_complex", "[0:v]scale=960:-2,setsar=1[a];[1:v]scale=960:-2,setsar=1[b];[a][b]hstack=shortest=1", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", F.p("review", f"compare_{i}.mp4")], check=True)
     last = None
     for name, path, sig in V:
-        t = next((h for h in reversed(H) if h["event"] == "take" and h["id"] == i and h["stage"] == "final" and h["sig"] == sig), None); print(f"{name}  {os.path.relpath(path, F.dir)}" + (f"  種子 {t['seed']}  {t['size']}  {t['lora']}  {t['time']}" if t else "  沒有拍攝紀錄"))
+        t = next((h for h in reversed(H) if h["event"] == "take" and h["id"] == i and h["stage"] == "final" and h["sig"] == sig), None); print(f"{name}  {os.path.relpath(path, F.dir)}" + (f"  種子 {t['seed']}  {t['size']}  {t['lora']}  加速 {t.get('accel', 'off')}  {t['time']}" if t else "  沒有拍攝紀錄"))
         if t and last:
             x, y = (re.split(r"(?<=[.])\s+", " ".join(q["prompts"])) for q in (last, t)); [print("   ", l) for l in difflib.unified_diff(x, y, lineterm="", n=0) if l[0] in "+-" and l[:3] not in ("+++", "---")]
         last = t or last
